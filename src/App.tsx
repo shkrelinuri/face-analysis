@@ -1,110 +1,124 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { ArrowDown, ArrowRight, Check, LockKeyhole, LoaderCircle, LogOut, Menu, Moon, Plus, ScanFace, ShieldCheck, Sun, X } from 'lucide-react'
+import { ArrowDown, ArrowRight, LockKeyhole, LoaderCircle, LogOut, Menu, Moon, ScanFace, ShieldCheck, Sun, X } from 'lucide-react'
+import { AccountModal, type AccountMode } from './components/AccountModal'
+import { PhotoResults } from './components/PhotoResults'
+import { PhotoSlot } from './components/PhotoSlot'
+import { ReportView } from './components/ReportView'
+import { SavedReports } from './components/SavedReports'
+import { inspectPhoto } from './lib/face'
+import { loadReports, storeReports } from './lib/history'
+import { preparePhoto } from './lib/photo'
 import { supabase } from './lib/supabase'
+import type { Photo, PhotoKind, Report, SavedReport } from './types'
 
-type Photo = { file: File; preview: string; width: number; height: number }
-type ModalKind = 'account' | 'upgrade' | null
-type ReportResult = { overallScore: number; summary: string; sections: { title: string; score: number; note: string }[] }
+const API_URL = import.meta.env.VITE_API_URL || ''
+const THEME_KEY = 'facescore-theme'
+
+const scrollToId = (id: string) => window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 40)
 
 function App() {
-  const [photos, setPhotos] = useState<{ front: Photo | null; side: Photo | null }>({ front: null, side: null })
-  const [report, setReport] = useState<ReportResult | null>(null)
+  const [photos, setPhotos] = useState<Record<PhotoKind, Photo | null>>({ front: null, side: null })
+  const [current, setCurrent] = useState<SavedReport | null>(null)
+  const [reports, setReports] = useState<SavedReport[]>([])
   const [analysisMessage, setAnalysisMessage] = useState('')
   const [analysisBusy, setAnalysisBusy] = useState(false)
+  const [reportsAvailable, setReportsAvailable] = useState(true)
   const [consentAccepted, setConsentAccepted] = useState(false)
-  const [modal, setModal] = useState<ModalKind>(null)
-  const [accountMode, setAccountMode] = useState<'login' | 'signup'>('login')
+  const [account, setAccount] = useState<{ mode: AccountMode; message?: string } | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [session, setSession] = useState<Session | null>(null)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [emailCode, setEmailCode] = useState('')
-  const [awaitingEmailCode, setAwaitingEmailCode] = useState(false)
-  const [accountMessage, setAccountMessage] = useState('')
-  const [authBusy, setAuthBusy] = useState(false)
-  const [billingMessage, setBillingMessage] = useState(false)
   const [darkMode, setDarkMode] = useState(() => {
     try {
-      return window.localStorage.getItem('facescore-theme') === 'dark'
+      const saved = window.localStorage.getItem(THEME_KEY)
+      return saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches
     } catch {
       return false
     }
   })
-  const frontRef = useRef<HTMLInputElement>(null)
-  const sideRef = useRef<HTMLInputElement>(null)
-  const previewUrls = useRef(new Set<string>())
-
-  useEffect(() => () => previewUrls.current.forEach((url) => URL.revokeObjectURL(url)), [])
+  // Counts the photos added to each slot, so a slow check can't overwrite a newer photo
+  const latest = useRef<Record<PhotoKind, number>>({ front: 0, side: 0 })
+  const userId = session?.user.id
 
   useEffect(() => {
     document.documentElement.dataset.theme = darkMode ? 'dark' : 'light'
-    try {
-      window.localStorage.setItem('facescore-theme', darkMode ? 'dark' : 'light')
-    } catch {
-      return
-    }
   }, [darkMode])
 
   useEffect(() => {
     if (!supabase) return
-    let active = true
-    void supabase.auth.getSession().then(({ data }) => {
-      if (active) setSession(data.session)
-    })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    // Also fires once on load with the saved session
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession)
-      if (nextSession) setModal((current) => current === 'account' ? null : current)
+      if (event === 'PASSWORD_RECOVERY') setAccount({ mode: 'new-password' })
     })
-    return () => {
-      active = false
-      subscription.unsubscribe()
-    }
+    return () => subscription.unsubscribe()
   }, [])
 
-  const addPhoto = (kind: 'front' | 'side', file?: File) => {
-    if (!file) return
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setAnalysisMessage('Choose a JPEG, PNG, or WebP photo.')
-      return
-    }
-    setReport(null)
-    setAnalysisMessage('')
-    const preview = URL.createObjectURL(file)
-    previewUrls.current.add(preview)
-    const image = new Image()
-    image.onload = () => {
-      setPhotos((current) => {
-        const previous = current[kind]
-        if (previous) {
-          URL.revokeObjectURL(previous.preview)
-          previewUrls.current.delete(previous.preview)
-        }
-        return { ...current, [kind]: { file, preview, width: image.naturalWidth, height: image.naturalHeight } }
-      })
-    }
-    image.src = preview
+  useEffect(() => {
+    setReports(userId ? loadReports(userId) : [])
+    setCurrent(null)
+  }, [userId])
+
+  useEffect(() => {
+    fetch(`${API_URL}/api/health`)
+      .then((response) => response.json())
+      .then((health: { authConfigured: boolean; analysisConfigured: boolean }) => setReportsAvailable(Boolean(supabase) && health.authConfigured && health.analysisConfigured))
+      .catch(() => setReportsAvailable(false))
+  }, [])
+
+  const removePhoto = (kind: PhotoKind) => {
+    latest.current[kind]++
+    const previous = photos[kind]
+    if (previous) URL.revokeObjectURL(previous.preview)
+    setPhotos((all) => ({ ...all, [kind]: null }))
   }
 
-  const openAccount = (mode: 'login' | 'signup' = 'login', message = '') => {
-    setAccountMode(mode)
-    setAccountMessage(message)
-    setAwaitingEmailCode(false)
-    setEmailCode('')
-    setModal('account')
+  const addPhoto = async (kind: PhotoKind, original?: File) => {
+    if (!original) return
+    setAnalysisMessage('')
+    const turn = ++latest.current[kind]
+    const isLatest = () => latest.current[kind] === turn
+    try {
+      const { file, canvas } = await preparePhoto(original)
+      if (!isLatest()) return
+      const previous = photos[kind]
+      if (previous) URL.revokeObjectURL(previous.preview)
+      const photo: Photo = { file, preview: URL.createObjectURL(file), width: canvas.width, height: canvas.height, checking: true, checks: [] }
+      setPhotos((all) => ({ ...all, [kind]: photo }))
+      // Without the model the photo can still be used, only the automatic checks are missing
+      const result = await inspectPhoto(kind, canvas).catch(() => ({ checks: [] }))
+      if (isLatest()) setPhotos((all) => ({ ...all, [kind]: { ...photo, ...result, checking: false } }))
+    } catch {
+      if (isLatest()) setAnalysisMessage('This photo could not be opened. Try a JPEG, PNG, or WebP file.')
+    }
+  }
+
+  const saveReports = (id: string, next: SavedReport[]) => {
+    setReports(next)
+    storeReports(id, next)
   }
 
   const generateReport = async () => {
     setAnalysisMessage('')
-    if (!photos.front || !photos.side) {
+    const { front, side } = photos
+    if (!front || !side) {
       setAnalysisMessage('Add both a front photo and a profile photo first.')
+      return
+    }
+    if (front.checking || side.checking) {
+      setAnalysisMessage('Your photos are still being checked. Try again in a moment.')
+      return
+    }
+    if ([...front.checks, ...side.checks].some((check) => check.level === 'bad')) {
+      setAnalysisMessage('Replace the photo marked in red first.')
       return
     }
     if (!consentAccepted) {
       setAnalysisMessage('Confirm the age and photo-processing consent to continue.')
       return
     }
-    if (!supabase) {
-      setAnalysisMessage('Sign-in is not configured yet. Add your Supabase project URL and anon key.')
+    if (!supabase || !reportsAvailable) {
+      setAnalysisMessage('AI reports are not available right now. Your photo checks and measurements above still work.')
       return
     }
 
@@ -114,122 +128,55 @@ function App() {
       return
     }
     if (!data.session) {
-      openAccount('login', 'Sign in to run your report. Your photos stay in this browser until you submit them.')
+      setAccount({ mode: 'login', message: 'Sign in to run your report. Your photos stay in this browser until you submit them.' })
       return
     }
 
-    setReport(null)
     setAnalysisBusy(true)
     try {
       const formData = new FormData()
-      formData.append('front', photos.front.file)
-      formData.append('side', photos.side.file)
+      formData.append('front', front.file)
+      formData.append('side', side.file)
       formData.append('consent', 'true')
       formData.append('adult', 'true')
-      const apiUrl = import.meta.env.VITE_API_URL || ''
-      const response = await fetch(`${apiUrl}/api/analyze`, {
+      const response = await fetch(`${API_URL}/api/analyze`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${data.session.access_token}` },
         body: formData,
       })
-      const result = await response.json() as ReportResult | { error?: string }
-      if (!response.ok) throw new Error('error' in result && result.error ? result.error : 'Analysis failed. Please try again.')
-      setReport(result as ReportResult)
-      window.setTimeout(() => document.getElementById('report')?.scrollIntoView({ behavior: 'smooth' }), 40)
+      const result = await response.json().catch(() => ({})) as Report & { error?: string }
+      if (!response.ok) throw new Error(result.error || 'Analysis failed. Please try again.')
+      const saved: SavedReport = { id: crypto.randomUUID(), date: new Date().toISOString(), report: result, measurements: front.measurements }
+      saveReports(data.session.user.id, [saved, ...loadReports(data.session.user.id)].slice(0, 20))
+      setCurrent(saved)
+      scrollToId('report')
     } catch (error) {
-      setAnalysisMessage(error instanceof Error ? error.message : 'Analysis failed. Please try again.')
+      setAnalysisMessage(error instanceof TypeError ? 'No connection to the server. Check your internet and try again.' : error instanceof Error ? error.message : 'Analysis failed. Please try again.')
     } finally {
       setAnalysisBusy(false)
     }
   }
 
-  const handleVerify = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    setAccountMessage('')
-    if (!supabase) {
-      setAccountMessage('Supabase is not configured. Check your project URL and publishable key.')
-      return
-    }
-
-    setAuthBusy(true)
-    try {
-      const { data, error } = await supabase.auth.verifyOtp({
-        email,
-        token: emailCode.trim(),
-        type: 'email',
-      })
-      if (error) throw error
-      setAwaitingEmailCode(false)
-      if (data.session) setModal(null)
-      else {
-        setAccountMode('login')
-        setAccountMessage('Email verified. Log in to continue.')
-      }
-    } catch (error) {
-      setAccountMessage(error instanceof Error ? error.message : 'Could not verify the email code.')
-    } finally {
-      setAuthBusy(false)
-    }
-  }
-
-  const submitAccount = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    setAccountMessage('')
-    if (!supabase) {
-      setAccountMessage('Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to connect accounts.')
-      return
-    }
-
-    setAuthBusy(true)
-    try {
-      if (accountMode === 'signup') {
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: { emailRedirectTo: window.location.origin },
-        })
-        if (error) throw error
-        if (data.session) setModal(null)
-        else {
-          setAwaitingEmailCode(true)
-          setAccountMessage(`Check your email for a confirmation code or link sent to ${email}.`)
-        }
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password })
-        if (error) throw error
-        setModal(null)
-      }
-    } catch (error) {
-      setAccountMessage(error instanceof Error ? error.message : 'Could not complete authentication.')
-    } finally {
-      setAuthBusy(false)
-    }
-  }
-
-  const resendSignupCode = async () => {
-    if (!supabase) return
-    setAuthBusy(true)
-    setAccountMessage('')
-    try {
-      const { error } = await supabase.auth.resend({ type: 'signup', email })
-      if (error) throw error
-      setAccountMessage(`Supabase accepted a resend request for ${email}. Check your inbox and spam folder; email delivery may be rate-limited.`)
-    } catch (error) {
-      setAccountMessage(error instanceof Error ? error.message : 'Could not resend the verification code.')
-    } finally {
-      setAuthBusy(false)
-    }
+  const deleteReport = (id: string) => {
+    if (!userId) return
+    saveReports(userId, reports.filter((saved) => saved.id !== id))
+    if (current?.id === id) setCurrent(null)
   }
 
   const handleAccountAction = async () => {
-    if (session && supabase) {
-      await supabase.auth.signOut()
-      return
-    }
-    openAccount()
+    setMenuOpen(false)
+    if (session && supabase) await supabase.auth.signOut()
+    else setAccount({ mode: 'login' })
   }
 
-  const toggleTheme = () => setDarkMode((current) => !current)
+  const closeAccount = useCallback(() => setAccount(null), [])
+
+  const toggleTheme = () => {
+    setDarkMode(!darkMode)
+    try {
+      window.localStorage.setItem(THEME_KEY, darkMode ? 'light' : 'dark')
+    } catch { /* The choice just isn't remembered */ }
+  }
 
   return (
     <main>
@@ -237,6 +184,7 @@ function App() {
         <a className="wordmark" href="#top" aria-label="FaceScore home"><ScanFace size={23} strokeWidth={1.8} />FaceScore</a>
         <nav className="desktop-nav" aria-label="Main navigation">
           <a href="#upload">Analysis</a>
+          {reports.length > 0 && <a href="#saved">Your reports</a>}
           <a href="#how-it-works">Method</a>
           <a href="#privacy">Privacy</a>
           <button className="theme-toggle" onClick={toggleTheme} aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'} aria-pressed={darkMode} title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}>{darkMode ? <Sun size={16} /> : <Moon size={16} />}</button>
@@ -244,8 +192,17 @@ function App() {
         </nav>
         <div className="mobile-actions">
           <button className="theme-toggle" onClick={toggleTheme} aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'} aria-pressed={darkMode} title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}>{darkMode ? <Sun size={16} /> : <Moon size={16} />}</button>
-          <button className="mobile-menu" aria-label={session ? 'Sign out' : 'Open account'} onClick={handleAccountAction}><Menu size={21} /></button>
+          <button className="mobile-menu" aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen} aria-controls="mobile-nav" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={21} /> : <Menu size={21} />}</button>
         </div>
+        {menuOpen && (
+          <nav className="mobile-nav" id="mobile-nav" aria-label="Mobile navigation">
+            <a href="#upload" onClick={() => setMenuOpen(false)}>Analysis</a>
+            {reports.length > 0 && <a href="#saved" onClick={() => setMenuOpen(false)}>Your reports</a>}
+            <a href="#how-it-works" onClick={() => setMenuOpen(false)}>Method</a>
+            <a href="#privacy" onClick={() => setMenuOpen(false)}>Privacy</a>
+            <button onClick={handleAccountAction}>{session ? <>Log out {session.user.email} <LogOut size={16} /></> : <>Log in <ArrowRight size={16} /></>}</button>
+          </nav>
+        )}
       </header>
 
       <section className="hero" id="top">
@@ -278,13 +235,15 @@ function App() {
           <p className="section-aside">For a more complete read, share one front-facing photo and one profile. Photos are sent for AI processing only after you request a report.</p>
         </div>
         <div className="upload-grid">
-          <PhotoSlot title="01 / FRONT" description="Face the camera, relaxed expression" photo={photos.front} inputRef={frontRef} onFile={(file) => addPhoto('front', file)} />
-          <PhotoSlot title="02 / PROFILE" description="Turn to the side, eyes forward" photo={photos.side} inputRef={sideRef} onFile={(file) => addPhoto('side', file)} />
+          <PhotoSlot title="01 / FRONT" description="Face the camera, relaxed expression" photo={photos.front} onRemove={() => removePhoto('front')} onFile={(file) => addPhoto('front', file)} />
+          <PhotoSlot title="02 / PROFILE" description="Turn to the side, eyes forward" photo={photos.side} onRemove={() => removePhoto('side')} onFile={(file) => addPhoto('side', file)} />
           <div className="upload-side-note"><span className="step-number">01—02</span><p>Even, natural light.<br />No filters. No rush.</p><button className="text-link" onClick={() => document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' })}>Photo guide <ArrowRight size={14} /></button></div>
         </div>
+        <PhotoResults front={photos.front} side={photos.side} />
         <div className="consent-wrap">
           <label className="consent-row"><input type="checkbox" checked={consentAccepted} onChange={(event) => setConsentAccepted(event.target.checked)} /><span>I am 18 or older and consent to sending these photos to OpenAI for analysis. Photos are not saved by this app.</span></label>
           <div className="upload-footer"><span className="privacy-note"><LockKeyhole size={14} /> Images are processed only when you request analysis</span><button className="button button-outline" onClick={generateReport} disabled={analysisBusy}>{analysisBusy ? <>Analyzing <LoaderCircle className="spin" size={15} /></> : <>Generate my report <ArrowRight size={15} /></>}</button></div>
+          {analysisBusy && <p className="integration-note analysis-message" role="status">This usually takes 10 to 30 seconds. Keep this page open.</p>}
           {analysisMessage && <p className="integration-note analysis-message" role="status">{analysisMessage}</p>}
         </div>
       </section>
@@ -295,78 +254,20 @@ function App() {
           <h2>Scoring<br />dimensions</h2>
           <article className="method-item"><span>01</span><h3>Three perspectives</h3><p>Harmony, feature definition, and photo presence are considered separately, not flattened into a single verdict.</p></article>
           <article className="method-item"><span>02</span><h3>Useful, not absolute</h3><p>Any score reflects a model's interpretation. It is not an objective measure of beauty, health, or personal value.</p></article>
-          <article className="method-item"><span>03</span><h3>Your next steps</h3><p>Premium insights focus on controllable choices: lighting, expression, grooming, and camera angle.</p></article>
+          <article className="method-item"><span>03</span><h3>Your next steps</h3><p>Every report ends with tips you can control: lighting, expression, grooming, and camera angle.</p></article>
         </div>
       </section>
 
-      {report && <section className="sample-section" id="report">
-        <div className="sample-heading"><div><div className="eyebrow"><span className="eyebrow-dot" /> YOUR AI REPORT</div><h2>A useful read,<br /><em>not just a rating.</em></h2></div></div>
-        <div className="report-preview">
-          <div className="report-topline"><span>FACESCORE / PORTRAIT ANALYSIS</span><span>AI-GENERATED OPINION</span></div>
-          <div className="report-main">
-            <div className="report-score"><div className="score-ring"><span>{report.overallScore.toFixed(1)}</span><small>/ 10</small></div><span className="score-caption">OVERALL IMPRESSION</span><span className="score-sample">SUBJECTIVE MODEL ESTIMATE</span></div>
-            <div className="report-details"><div className="report-title"><span>THE OVERVIEW</span><h3>Your portrait, in context.</h3><p>{report.summary}</p></div>
-              <div className="score-list">{report.sections.map((item, index) => <div className="score-row" key={`${item.title}-${index}`}><span className="score-num">{String(index + 1).padStart(2, '0')}</span><div className="score-row-copy"><div className="score-row-title">{item.title}<span>{item.score.toFixed(1)}</span></div><p>{item.note}</p><div className="score-track"><i style={{ width: `${Math.max(0, Math.min(100, item.score * 10))}%` }} /></div></div></div>)}</div>
-            </div>
-            <div className="locked-report"><div className="locked-heading"><LockKeyhole size={17} /><span>THE FULL READ</span></div><h3>Specific insight.<br />Thoughtful next steps.</h3><p>Unlock the detailed breakdown, photo-by-photo notes, and a personal improvement plan.</p><button className="button button-dark" onClick={() => { setBillingMessage(false); setModal('upgrade') }}>Unlock full report <ArrowRight size={15} /></button><div className="locked-privacy"><ShieldCheck size={13} /> No recurring commitment</div></div>
-          </div>
-          <div className="report-disclaimer">AI-generated and subjective. This score is not an objective measure of attractiveness, health, or personal worth. Photos were sent to the configured AI provider for processing and are not saved by this app.</div>
-        </div>
-      </section>}
+      {current && <ReportView key={current.id} saved={current} />}
+      <SavedReports reports={reports} currentId={current?.id} onOpen={(saved) => { setCurrent(saved); scrollToId('report') }} onDelete={deleteReport} />
 
-      <section className="privacy-section" id="privacy"><div className="privacy-mark"><ShieldCheck size={23} /></div><div><div className="eyebrow"><span className="eyebrow-dot" /> 03 / DATA HANDLING</div><h2>Image processing<br />and privacy</h2></div><p>Photos leave your device only when you request analysis and consent. They are processed in memory by this app and sent to OpenAI; review OpenAI's current privacy and retention terms.</p><button className="text-link" onClick={() => openAccount()}>Account access <ArrowRight size={14} /></button></section>
+      <section className="privacy-section" id="privacy"><div className="privacy-mark"><ShieldCheck size={23} /></div><div><div className="eyebrow"><span className="eyebrow-dot" /> 03 / DATA HANDLING</div><h2>Image processing<br />and privacy</h2></div><p>Photo checks and measurements run on your device. Photos leave it only when you request a report and consent. They are reduced in size, stripped of location data, processed in memory by this app and sent to OpenAI; review OpenAI's current privacy and retention terms.</p><button className="text-link" onClick={handleAccountAction}>{session ? 'Log out' : 'Account access'} <ArrowRight size={14} /></button></section>
 
       <footer className="footer"><a className="wordmark" href="#top"><ScanFace size={21} strokeWidth={1.8} />FaceScore</a><span>PORTRAIT ANALYSIS / VISION MODEL</span><span>© 2026 FACESCORE</span><a href="#privacy">Data handling</a></footer>
 
-      {modal === 'account' && (
-        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null) }}>
-          <section className="modal" role="dialog" aria-modal="true" aria-labelledby="account-title">
-            <button className="modal-close" onClick={() => setModal(null)} aria-label="Close"><X size={19} /></button>
-            <div className="eyebrow"><span className="eyebrow-dot" /> FACESCORE ACCOUNT</div>
-            <h2 id="account-title">
-              {awaitingEmailCode ? <>Verify your<br /><em>email.</em></> : accountMode === 'signup' ? <>Start your<br /><em>account.</em></> : <>Good to have<br /><em>you here.</em></>}
-            </h2>
-            <form onSubmit={awaitingEmailCode ? handleVerify : submitAccount}>
-              {awaitingEmailCode ? (
-                <>
-                  <p className="verification-instructions">Enter the verification code sent to <strong>{email}</strong>.</p>
-                  <label htmlFor="email-code">Email verification code</label>
-                  <input id="email-code" type="text" inputMode="numeric" autoComplete="one-time-code" required value={emailCode} onChange={(event) => setEmailCode(event.target.value)} placeholder="Enter the code from your email" />
-                </>
-              ) : (
-                <>
-                  <label htmlFor="email">Email address</label>
-                  <input id="email" type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} />
-                  <label htmlFor="password">Password</label>
-                  <input id="password" type="password" autoComplete={accountMode === 'signup' ? 'new-password' : 'current-password'} required minLength={8} placeholder="At least 8 characters" value={password} onChange={(event) => setPassword(event.target.value)} />
-                </>
-              )}
-              <button className="button button-dark modal-submit" type="submit" disabled={authBusy}>
-                {authBusy ? <>Please wait <LoaderCircle className="spin" size={15} /></> : <>{awaitingEmailCode ? 'Verify email' : accountMode === 'signup' ? 'Create account' : 'Log in'} <ArrowRight size={15} /></>}
-              </button>
-            </form>
-            <div className="account-actions">
-              {awaitingEmailCode && <button type="button" className="account-switch" onClick={resendSignupCode} disabled={authBusy}>{authBusy ? 'Sending request...' : 'Resend code'}</button>}
-              <button type="button" className="account-switch" onClick={() => { setAccountMessage(''); setEmailCode(''); if (awaitingEmailCode) { setAwaitingEmailCode(false); setAccountMode('login') } else setAccountMode(accountMode === 'login' ? 'signup' : 'login') }}>
-                {awaitingEmailCode ? 'Back to log in' : accountMode === 'login' ? 'New to FaceScore? Create an account' : 'Already have an account? Log in'}
-              </button>
-            </div>
-            {accountMessage && <p className="integration-note" role="status">{accountMessage}</p>}
-            <p className="modal-footnote">{awaitingEmailCode ? <>You can also use the confirmation link. For numeric codes, set the Supabase Confirm signup email template to include <code>{'{{ .Token }}'}</code>.</> : accountMode === 'signup' ? 'You may need to confirm your email before logging in.' : 'Sign in to save and request your report.'}</p>
-          </section>
-        </div>
-      )}
-
-      {modal === 'upgrade' && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null) }}><section className="modal upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title"><button className="modal-close" onClick={() => setModal(null)} aria-label="Close"><X size={19} /></button><div className="eyebrow"><span className="eyebrow-dot" /> YOUR FULL REPORT</div><h2 id="upgrade-title">The detail<br /><em>makes the difference.</em></h2><div className="upgrade-price"><span>$4.99</span><small>ONE-TIME PURCHASE · SAMPLE PRICE</small></div><ul className="upgrade-list"><li><Check size={15} /> Feature-by-feature breakdown</li><li><Check size={15} /> Front and profile photo notes</li><li><Check size={15} /> Personalized improvement tips</li></ul><button className="button button-dark modal-submit" onClick={() => setBillingMessage(true)}>Unlock full report <ArrowRight size={15} /></button>{billingMessage && <p className="integration-note" role="status">Payments are not connected yet. Add a checkout provider before accepting purchases.</p>}<p className="modal-footnote">One time. No subscription. Sample pricing only.</p></section></div>}
+      {account && <AccountModal key={account.mode} initialMode={account.mode} initialMessage={account.message} onClose={closeAccount} />}
     </main>
   )
-}
-
-function PhotoSlot({ title, description, photo, inputRef, onFile }: { title: string; description: string; photo: Photo | null; inputRef: React.RefObject<HTMLInputElement | null>; onFile: (file?: File) => void }) {
-  return <button className={`photo-slot ${photo ? 'has-photo' : ''}`} onClick={() => inputRef.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); onFile(event.dataTransfer.files[0]) }}>
-    <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onClick={(event) => event.stopPropagation()} onChange={(event) => onFile(event.target.files?.[0])} />
-    {photo ? <><img className="photo-preview" src={photo.preview} alt={`${title} photo preview`} /><span className="photo-replace"><Plus size={13} /> Replace</span><span className="photo-meta">{photo.width} × {photo.height}</span></> : <><span className="slot-plus"><Plus size={18} /></span><span className="slot-title">{title}</span><span className="slot-description">{description}</span><span className="slot-prompt">ADD A PHOTO <ArrowRight size={12} /></span></>}
-  </button>
 }
 
 export default App
