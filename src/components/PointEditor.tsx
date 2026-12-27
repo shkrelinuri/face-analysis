@@ -14,13 +14,15 @@ type Props = {
   info: PointInfo[]
   /** The point in focus. A tap on an empty spot moves it there. */
   selected?: string
+  /** Points that were confirmed already. */
+  seen: string[]
   onChange: (id: string, point: Point) => void
   onSelect: (id: string) => void
 }
 
 const LOUPE = 132
 
-export function PointEditor({ url, alt, width, height, crop, points, info, selected, onChange, onSelect }: Props) {
+export function PointEditor({ url, alt, width, height, crop, points, info, selected, seen, onChange, onSelect }: Props) {
   const stage = useRef<SVGSVGElement>(null)
   const grab = useRef<{ id: string; dx: number; dy: number } | null>(null)
   const [held, setHeld] = useState(false)
@@ -98,7 +100,7 @@ export function PointEditor({ url, alt, width, height, crop, points, info, selec
           return (
             <g key={item.id}>
               {current && <circle className="halo" cx={point.x} cy={point.y} r={15 * unit} strokeWidth={2 * unit} />}
-              <circle className={current ? 'dot current' : 'dot'} cx={point.x} cy={point.y} r={(current ? 5.5 : 4) * unit} strokeWidth={1.4 * unit} />
+              <circle className={current ? 'dot current' : seen.includes(item.id) ? 'dot done' : 'dot'} cx={point.x} cy={point.y} r={(current ? 5.5 : 4) * unit} strokeWidth={1.4 * unit} />
               <circle
                 className="grab" cx={point.x} cy={point.y} r={16 * unit} strokeWidth={3 * unit}
                 tabIndex={0} role="button" aria-label={`Move ${item.label}. Use the arrow keys.`}

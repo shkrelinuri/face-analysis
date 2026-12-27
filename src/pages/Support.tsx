@@ -1,0 +1,40 @@
+import type { ReactNode } from 'react'
+import { accountsOn } from '../account/account'
+
+const ADDRESS = 'nurishkreli5@gmail.com'
+const mail = (subject: string) => `mailto:${ADDRESS}?subject=${encodeURIComponent(`FaceScore: ${subject}`)}`
+
+const QUESTIONS: [string, ReactNode][] = [
+  ['No face is found in my photo', 'Use a photo where the whole face is visible and nothing covers it, such as sunglasses or a hand. If the face is small, crop the photo first. A photo with more than one person does not work.'],
+  ['My score looks wrong', 'Most of the time a point is in the wrong place. Open your report, choose Edit the points, and check the hairline, the jaw corners and the skull. Then look at the photo: a selfie from close up, a lowered chin or a smile changes the measurements.'],
+  ['I get a different score with another photo', 'That is normal for a few tenths of a point. For photos you can compare, stand 2 meters away, keep the camera at eye level, use the same light and keep your lips closed.'],
+  ['What is a good score?', '5 is the average person. Because four pillars even each other out, 6 overall is already high. The score measures proportions. It is not a vote on how attractive you are.'],
+  ['Can other people see my photos?', accountsOn ? 'No. They are measured on your own device. They are only uploaded if you save a full report, and then only your account can open them.' : 'No. They are measured on your own device and never uploaded.'],
+  ['I refreshed the page. Is my work gone?', 'No. Your photos and points stay in this browser tab, so a refresh brings you back to the same step. Choose Use new photos under the report to clear them. After you close the tab they can\'t be opened again.'],
+  ...(accountsOn ? [['How do I delete my reports or my account?', 'Open My reports. Each report has a Delete button, and the button to delete the whole account is at the bottom. Both also delete the photos.'] as [string, ReactNode]] : []),
+  ['The page is slow or stuck on Finding the points', 'The first photo takes longest, because the face model has to download, about 7 MB. If it does not finish, refresh the page or try a current version of Chrome, Edge or Safari.'],
+]
+
+export function Support({ onMethod }: { onMethod: () => void }) {
+  return (
+    <section className="page support">
+      <h1>Support</h1>
+      <p className="lead">Answers to common problems. If yours is not here, write to me.</p>
+      <div className="support-body">
+        <div className="answers">{QUESTIONS.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}</div>
+        <aside>
+          <h2>Write to me</h2>
+          <p>Tell me what happened, and which phone or computer you use. You don't need to send your photo.</p>
+          <a className="primary" href={mail('question')}>Send an email</a>
+          <p className="address">{ADDRESS}</p>
+          <ul>
+            <li><a href={mail('something does not work')}>Report a problem</a></li>
+            <li><a href={mail('idea')}>Suggest an idea</a></li>
+            <li><a href={mail('remove me from Celebs')}>Ask to be removed from Celebs</a></li>
+            <li><button type="button" className="text" onClick={onMethod}>See how the score is made</button></li>
+          </ul>
+        </aside>
+      </div>
+    </section>
+  )
+}

@@ -47,7 +47,10 @@ export function Explore({ pillar, items, photos, reference, start, locked, effec
   const [open, setOpen] = useState<string | null>(start ?? null)
   const [look, setLook] = useState<View>(first?.view ?? 'front')
   const [layers, setLayers] = useState(() => new Set(['photo', 'points']))
-  const active = items.find((item) => item.id === chosen && item.view === look && !locked(item))
+  /** The measurement under the mouse or in keyboard focus. */
+  const [over, setOver] = useState<Measured>()
+  const active = over ?? items.find((item) => item.id === chosen && item.view === look && !locked(item))
+  const side = over?.view ?? look
   const shown = order === 'body' ? items : [...items].sort((a, b) => {
     const [x, y] = [a, b].map((item) => (item.z === undefined ? (order === 'far' ? -1 : 99) : Math.abs(item.z)))
     return order === 'far' ? y - x : x - y
@@ -55,6 +58,7 @@ export function Explore({ pillar, items, photos, reference, start, locked, effec
   const toggle = (layer: string) => setLayers((value) => { const next = new Set(value); if (!next.delete(layer)) next.add(layer); return next })
   const choose = (item: Measured) => {
     if (locked(item)) { onPass(); return }
+    setOver(undefined)
     setChosen(item.id)
     setOpen(open === item.id ? null : item.id)
     setLook(item.view)
@@ -69,12 +73,15 @@ export function Explore({ pillar, items, photos, reference, start, locked, effec
   return (
     <div className="details">
       <figure>
-        <Viewer photo={photos[look]} view={look} active={active} group={items.filter((item) => item.view === look && !locked(item))} layers={layers} />
+        <div className="showing">
+          <Viewer photo={photos[side]} view={side} active={active} group={items.filter((item) => item.view === side && !locked(item))} layers={layers} move />
+          {active && <figcaption><b>{active.label}</b><span>{active.text}</span>{active.z !== undefined && mark(active)}</figcaption>}
+        </div>
         <div className="layers">
           <div className="segment" role="group" aria-label="Photo">
-            {(['front', 'side'] as const).map((view) => <button key={view} type="button" aria-pressed={look === view} onClick={() => setLook(view)}>{view === 'front' ? 'Front' : 'Side'}</button>)}
+            {(['front', 'side'] as const).map((view) => <button key={view} type="button" aria-pressed={side === view} onClick={() => setLook(view)}>{view === 'front' ? 'Front' : 'Side'}</button>)}
           </div>
-          {([['photo', 'Photo'], ['points', 'Points'], ['lines', 'All lines'], ...(look === 'front' ? [['mesh', 'Face mesh']] : [])] as [string, string][]).map(([id, label]) => (
+          {([['photo', 'Photo'], ['points', 'Points'], ['lines', 'All lines'], ...(side === 'front' ? [['mesh', 'Face mesh']] : [])] as [string, string][]).map(([id, label]) => (
             <label key={id}><input type="checkbox" checked={layers.has(id)} onChange={() => toggle(id)} />{label}</label>
           ))}
         </div>
@@ -88,7 +95,7 @@ export function Explore({ pillar, items, photos, reference, start, locked, effec
         <ul className="measures">
           {shown.map((item) => (
             <li key={item.id} className={locked(item) ? 'locked' : item.id === chosen ? 'chosen' : undefined}>
-              <button type="button" aria-expanded={open === item.id} onClick={() => choose(item)}>
+              <button type="button" aria-expanded={open === item.id} onPointerEnter={(event) => { if (event.pointerType === 'mouse' && !locked(item)) setOver(item) }} onPointerLeave={() => setOver(undefined)} onClick={() => choose(item)}>
                 <span className="name">{item.label}</span>
                 <span className="value">{locked(item) ? '' : item.text}</span>
                 {locked(item) ? <span className="unscored">Full report</span> : item.z === undefined ? <span className="unscored">{item.unsure ? 'Check the point' : item.menOnly ? 'Men only' : 'Not scored'}</span> : <><Range z={item.z} />{mark(item)}</>}

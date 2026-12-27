@@ -1,6 +1,7 @@
 // Turns face landmarks and pixels into photo checks. No DOM here, so it can be tested in Node.
 
-export type Point = { x: number; y: number }
+/** `z` is the depth in the same unit as `x`, smaller when closer to the camera. */
+export type Point = { x: number; y: number; z?: number }
 export type CheckId = 'light' | 'sharpness' | 'framing' | 'head' | 'eyes' | 'detail'
 export type Check = { id: CheckId; label: string; score: number; measured: string; tip: string }
 export type Measurement = { label: string; value: string }

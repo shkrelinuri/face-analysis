@@ -27,7 +27,7 @@ type Kept = Photo & { points: Points; found: Points; hidden: string[]; seen: str
 export type Report = {
   reference: Reference
   hair?: number | null
-  front: Kept & { result: FrontResult }
+  front: Kept & { result: FrontResult; /** Camera distance in centimeters, when known. */ distance?: number }
   side: Kept & { hair?: SideHair; turned?: boolean; facing?: Facing }
 }
 export type Celebrity = {
@@ -139,7 +139,7 @@ const person = async () => {
 async function pack<T extends Kept>(photo: T) {
   const { blob, width, height, scale } = await shrink(photo)
   const move = (points: Points): Points => Object.fromEntries(Object.entries(points).map(([id, { x, y }]) => [id, { x: round4(x * scale), y: round4(y * scale) }]))
-  return { blob, data: { ...photo, url: '', width, height, points: move(photo.points), found: move(photo.found) } }
+  return { blob, data: { ...photo, blob: undefined, url: '', width, height, points: move(photo.points), found: move(photo.found) } }
 }
 const upload = async (bucket: string, path: string, body: Blob) => {
   const { error } = await (await database()).storage.from(bucket).upload(path, body, { contentType: body.type })
@@ -157,7 +157,7 @@ export async function saveScan(rating: Rating, measured: Measured[], extras: Ext
   if (!report) return
   try {
     const [front, side] = await Promise.all([pack(report.front), pack(report.side)])
-    const small = (points: { x: number; y: number }[]) => points.map(({ x, y }) => ({ x: round4(x), y: round4(y) }))
+    const small = (points: { x: number; y: number; z?: number }[]) => points.map(({ x, y, z }) => ({ x: round4(x), y: round4(y), z: z === undefined ? undefined : round4(z) }))
     const result = { ...report.front.result, width: front.data.width, height: front.data.height, landmarks: small(report.front.result.landmarks), readings: report.front.result.readings.map(small) }
     const { file: _file, crop: _crop, ...frontData } = front.data as Kept & { file?: File; crop?: unknown }
     const { crop: _side, ...sideData } = side.data as Report['side'] & { crop?: unknown }
@@ -188,7 +188,7 @@ export const loadThumbnail = async (scan: string) => URL.createObjectURL(await f
 export async function openReport(scan: string): Promise<Report> {
   const [front, side, data] = await Promise.all(FILES.map((file) => fetchFile(scan, file)))
   const report = JSON.parse(await data.text()) as Report
-  return { ...report, front: { ...report.front, url: URL.createObjectURL(front) }, side: { ...report.side, url: URL.createObjectURL(side) } }
+  return { ...report, front: { ...report.front, blob: front, url: URL.createObjectURL(front) }, side: { ...report.side, blob: side, url: URL.createObjectURL(side) } }
 }
 export async function deleteScan({ id, photos }: Scan) {
   const db = await database()

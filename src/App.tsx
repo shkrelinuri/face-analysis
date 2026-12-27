@@ -7,6 +7,7 @@ import { analyzeFront, analyzeSide, type Detection, type FrontResult } from './a
 import { Camera } from './components/Camera'
 import { Landing } from './components/Landing'
 import { PhotoCanvas } from './components/PhotoCanvas'
+import { Commons, type Credit } from './components/Commons'
 import { PointStep } from './components/PointStep'
 import { Result } from './components/Result'
 import { measure, type Point, type Points, type Reference, type View } from './face/measure'
@@ -14,28 +15,35 @@ import { rate } from './face/pillars'
 import type { Facing } from './face/profile'
 import { FRONT_POINTS, SIDE_POINTS, frontPoints } from './face/points'
 import { hairStage, type SideHair } from './face/hair'
+import { straightener } from './face/straight'
 import { Celebrities } from './pages/Celebrities'
 import { Method } from './pages/Method'
+import { Support } from './pages/Support'
+import { forget, keep, recall, tidy, type KeptPhoto } from './photo/keep'
+import { cameraDistance, readLens } from './photo/lens'
 import { cropTo, openPhoto, type Box, type Photo } from './photo/photo'
 
 const SAMPLE = { front: './samples/front.jpg', side: './samples/side.jpg', frontPoints: './samples/front-points.json', sidePoints: './samples/side-points.json', width: 900, height: 1125 }
 // The written feedback needs its own server, so it only appears when that is set up.
 const WrittenReport = import.meta.env.VITE_API_URL ? lazy(() => import('./report/WrittenReport')) : null
 
-type Page = 'home' | 'method' | 'stars' | 'scans'
+type Page = 'home' | 'method' | 'stars' | 'support' | 'scans'
 type Step = Page | 'photos' | 'front' | 'side' | 'report'
 /** Pages have their own address, so links and the back button work. The photo steps share one, because photos are not in it. */
-const ADDRESS: Record<Page, string> = { home: '', method: '#/how-it-scores', stars: '#/celebrities', scans: '#/reports' }
+const ADDRESS: Record<Page, string> = { home: '', method: '#/how-it-scores', stars: '#/celebs', support: '#/support', scans: '#/reports' }
 const MEASURE = '#/measure'
 const isPage = (step: Step): step is Page => step in ADDRESS
 function readAddress(): { step: Step; star?: string } {
   const [, page, star] = window.location.hash.split('/')
-  if (page === 'celebrities') return { step: 'stars', star }
-  return { step: page === 'how-it-scores' ? 'method' : page === 'reports' ? 'scans' : page === 'measure' ? 'photos' : 'home' }
+  if (page === 'celebs' || page === 'celebrities') return { step: 'stars', star }
+  return { step: page === 'how-it-scores' ? 'method' : page === 'support' ? 'support' : page === 'reports' ? 'scans' : page === 'measure' ? 'photos' : 'home' }
 }
 /** `hidden` holds the points the person can't see, so nothing that needs them is scored. */
-type Side = Photo & { crop: Box; points: Points; found: Points; hidden: string[]; /** Points the person has confirmed. */ seen: string[] }
-type Front = Side & { result: FrontResult; file?: File }
+type Side = Photo & { crop: Box; points: Points; found: Points; hidden: string[]; /** Points the person has confirmed. */ seen: string[]; /** Who took it, for photos from Wikimedia Commons. */ credit?: Credit }
+type Front = Side & { result: FrontResult; file?: File; /** Camera distance in centimeters, when known. */ distance?: number; /** The distance as the phone wrote it into the photo. */ read?: number }
+type SidePhoto = Side & { hair?: SideHair; turned?: boolean; facing?: Facing }
+/** What a refresh brings back, apart from the two pictures. */
+type Work = { step: Step; reference: Reference; adult: boolean; hair?: number | null; opened?: string; stored: boolean; front: Front | null; side: SidePhoto | null }
 
 const INFO = { front: FRONT_POINTS, side: SIDE_POINTS }
 /** The model only knows roughly where these are, or hair hides them. */
@@ -43,11 +51,6 @@ const CHECK = { front: ['hairline', 'neckL', 'neckR'], side: ['tragus', 'gonion'
 
 /** Points that are hidden or that nobody has looked at yet. */
 const unsure = (view: View, { hidden, seen }: Side) => [...hidden, ...CHECK[view].filter((id) => !seen.includes(id))]
-/** The points to confirm, plus the throat when it was clearly put in the wrong place. */
-const toCheck = (view: View, points: Points) => {
-  const lost = view === 'side' && points.throat && points.glabella ? measure('side', points, 'male').some((item) => item.unsure === 'throat') : false
-  return lost ? [...CHECK[view], 'throat'] : CHECK[view]
-}
 const readJson = async <T,>(url: string) => (await (await fetch(url)).json()) as T
 type Size = Omit<Photo, 'url'>
 const cropFront = (points: Points, photo: Size) => cropTo([points.hairline, points.chin, points.faceL, points.faceR, points.neckL, points.neckR], photo, 1.6)
@@ -61,12 +64,18 @@ function initialTheme() {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
-function warnings({ quality, smiling, eyesClosed }: FrontResult) {
+/** The gap between the lips, compared with the width of the mouth. */
+const lipsApart = ({ landmarks: at, width, height }: FrontResult) => ((at[14].y - at[13].y) * height) / Math.hypot((at[291].x - at[61].x) * width, (at[291].y - at[61].y) * height) > 0.05
+
+function warnings({ result, distance }: Front) {
+  const { quality, smiling, eyesClosed } = result
   const score = (id: string) => quality.checks.find((check) => check.id === id)!.score
   return [
     eyesClosed && 'The eyes look closed, so the eye values will be wrong.',
     score('head') < 75 && 'The head is turned or tilted, which changes the widths.',
     smiling && 'You are smiling, which widens the mouth and nose.',
+    lipsApart(result) && 'The lips are apart, which makes them measure too full and the lower face too long.',
+    distance !== undefined && distance < 80 && 'This was taken from close up. The stretch is taken out as well as possible, but a photo from 2 meters is more exact.',
     score('light') < 40 && 'The light is uneven, so points and skin are less exact.',
     score('detail') < 40 && 'The face is small in this photo, so small features are less exact.',
   ].filter((text): text is string => Boolean(text))
@@ -80,7 +89,7 @@ async function loadSample() {
     detection,
     front: { url: SAMPLE.front, ...size, points, crop: cropFront(points, size) },
     side: { url: SAMPLE.side, ...size, points: sidePoints, crop: cropSide(sidePoints, size) },
-    measured: [...measure('front', points, 'male'), ...measure('side', sidePoints, 'male')],
+    measured: [...measure('front', straightener(detection.landmarks, size.width, size.height)?.apply(points) ?? points, 'male'), ...measure('side', sidePoints, 'male')],
   }
 }
 type Sample = Awaited<ReturnType<typeof loadSample>>
@@ -99,7 +108,7 @@ export default function App() {
   const [reference, setReference] = useState<Reference>('male')
   const [adult, setAdult] = useState(false)
   const [front, setFront] = useState<Front | null>(null)
-  const [side, setSide] = useState<(Side & { hair?: SideHair; turned?: boolean; facing?: Facing }) | null>(null)
+  const [side, setSide] = useState<SidePhoto | null>(null)
   /** Undefined means: use what the photos show. */
   const [hair, setHair] = useState<number | null | undefined>(undefined)
   const [demo, setDemo] = useState<Sample | null>(null)
@@ -108,6 +117,12 @@ export default function App() {
   const [camera, setCamera] = useState<View | null>(null)
   const [passOpen, setPassOpen] = useState(false)
   const [deleted, setDeleted] = useState(false)
+  /** The point a report asked to check. */
+  const [focus, setFocus] = useState<string>()
+  /** This report is in the account already. */
+  const [stored, setStored] = useState(false)
+  /** False until the work from before a refresh is back. */
+  const [awake, setAwake] = useState(Boolean(returned))
 
   useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
   useEffect(() => { void loadSample().then(setDemo) }, [])
@@ -125,13 +140,55 @@ export default function App() {
     return () => window.removeEventListener('popstate', follow)
   }, [])
 
+  useEffect(() => {
+    if (returned) return
+    void (async () => {
+      const work = await recall<Work>('work')
+      const [one, two] = await Promise.all([work?.front ? recall<KeptPhoto>('front') : undefined, work?.side ? recall<KeptPhoto>('side') : undefined])
+      const show = <T extends Side>(photo: T | null | undefined, kept?: KeptPhoto): T | null => {
+        if (!photo || !kept) return null
+        const blob = new Blob([kept.data], { type: kept.type })
+        return { ...photo, blob, url: URL.createObjectURL(blob) }
+      }
+      if (work) {
+        const [first, second] = [show(work.front, one), show(work.side, two)]
+        setFront((now) => now ?? first)
+        setSide((now) => now ?? second)
+        setReference(work.reference)
+        setAdult(work.adult)
+        setHair(work.hair)
+        setOpened(work.opened)
+        setStored(work.stored)
+        // The address only says that photos are being measured, not at which step.
+        if (first && second) setStep((now) => (now === 'photos' ? work.step : now))
+      }
+      setAwake(true)
+      void tidy()
+    })()
+  }, [])
+  const last = useRef<Step>('photos')
+  if (!isPage(step)) last.current = step
+  useEffect(() => {
+    if (!awake || returned || (!front && !side)) return undefined
+    const timer = window.setTimeout(() => {
+      const bare = <T extends Side>(photo: T | null) => photo && { ...photo, url: '', blob: undefined, file: undefined }
+      void keep('work', { step: last.current, reference, adult, hair, opened, stored, front: bare(front), side: bare(side) } satisfies Work)
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [awake, step, front, side, reference, adult, hair, opened, stored])
+  // The pictures only change when a new one is added, so they are kept apart from the points.
+  const keepPhoto = (name: View, blob?: Blob) => { if (blob) void blob.arrayBuffer().then((data) => keep(name, { data, type: blob.type } satisfies KeptPhoto)) }
+  useEffect(() => { if (awake) keepPhoto('front', front?.blob) }, [awake, front?.blob])
+  useEffect(() => { if (awake) keepPhoto('side', side?.blob) }, [awake, side?.blob])
+
   const switchTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark'
     setTheme(next)
     try { window.localStorage.setItem('facescore-theme', next) } catch { /* storage can be blocked */ }
   }
 
-  const go = (next: Step, id?: string) => {
+  const go = (next: Step, id?: string, point?: string) => {
+    setFocus(point)
     const address = isPage(next) ? ADDRESS[next] + (id ? `/${id}` : '') : MEASURE
     if (window.location.hash !== address) window.history.pushState(null, '', address || window.location.pathname)
     setStep(next)
@@ -150,19 +207,23 @@ export default function App() {
   }
   const release = (photo: Side | null) => { if (photo?.url.startsWith('blob:')) URL.revokeObjectURL(photo.url) }
 
-  const addPhoto = (target: View, file: File) => attempt(target, async () => {
+  const addPhoto = (target: View, file: File, credit?: Credit) => attempt(target, async () => {
     const photo = await openPhoto(file)
+    setStored(false)
+    setOpened(undefined)
     try {
       if (target === 'front') {
         const result = await analyzeFront(photo.url)
         const points = frontPoints(result.landmarks, result.width, result.height, result.extras)
+        const lens = readLens(await file.arrayBuffer())
+        const read = lens && cameraDistance(lens, photo, Math.hypot(points.faceR.x - points.faceL.x, points.faceR.y - points.faceL.y))
         release(front)
-        setFront({ ...photo, file, result, points, found: points, crop: cropFront(points, photo), hidden: [], seen: [] })
+        setFront({ ...photo, file, result, points, found: points, crop: cropFront(points, photo), hidden: [], seen: [], read, distance: read, credit })
         setHair(undefined)
       } else {
         const { points, hair: seen, turned, facing } = await analyzeSide(photo.url)
         release(side)
-        setSide({ ...photo, points, found: points, crop: cropSide(points, photo), hidden: [], seen: [], hair: seen, turned, facing })
+        setSide({ ...photo, points, found: points, crop: cropSide(points, photo), hidden: [], seen: [], hair: seen, turned, facing, credit })
         setHair(undefined)
       }
     } catch (error) {
@@ -186,6 +247,8 @@ export default function App() {
     setSide(null)
     setHair(undefined)
     setOpened(undefined)
+    setStored(false)
+    void forget()
   }
   const start = () => { if (opened !== undefined) clear(); go('photos') }
 
@@ -221,7 +284,10 @@ export default function App() {
     if (!front || !side || !complete) return null
     const { result } = front
     const readings = result.readings.map((reading) => frontPoints(reading, result.width, result.height, result.extras))
-    const measured = [...measure('front', front.points, reference, readings, unsure('front', front)), ...measure('side', side.points, reference, [], unsure('side', side))]
+    // Measured with the head level. The photo and its points stay as they are.
+    const straight = straightener(result.landmarks, result.width, result.height, front.distance)
+    const level = (points: Points) => straight?.apply(points) ?? points
+    const measured = [...measure('front', level(front.points), reference, readings.map(level), unsure('front', front)), ...measure('side', side.points, reference, [], unsure('side', side))]
     const seen = hairStage(result.hair, side.hair)
     const stage = hair === undefined ? seen.stage : hair
     const extras = { marks: result.skin?.marks, hair: reference === 'male' && stage !== null ? stage : undefined, asymmetry: result.asymmetry }
@@ -239,7 +305,7 @@ export default function App() {
     )
   }
 
-  const update = (view: View, change: (value: Side) => Side) => (view === 'front' ? setFront((value) => value && { ...value, ...change(value) }) : setSide((value) => value && { ...value, ...change(value) }))
+  const update = (view: View, change: (value: Side) => Side) => { setStored(false); return (view === 'front' ? setFront((value) => value && { ...value, ...change(value) }) : setSide((value) => value && { ...value, ...change(value) })) }
   const canvasPhoto = (photo: Side | null, view: View) => photo ? { ...photo, points: INFO[view].filter((item) => photo.points[item.id]).map((item) => photo.points[item.id]) } : undefined
   const todo = !front ? 'Add your front photo.' : !side ? 'Now add your side photo.' : !adult ? 'Tick the box about age and consent.' : ''
   const steps: [Step, string, boolean][] = [['photos', 'Photos', true], ['front', 'Front points', Boolean(front && side && adult)], ['side', 'Side points', Boolean(front && side && adult)], ['report', 'Report', complete && adult]]
@@ -248,19 +314,18 @@ export default function App() {
   const pointStep = (view: View) => {
     const photo = view === 'front' ? front : side
     if (!photo) return null
-    const all = SIDE_POINTS.map((item) => item.id)
     return (
       <PointStep
         key={view + photo.url + (view === 'side' ? side?.facing : '')}
         view={view}
         photo={photo}
         info={INFO[view]}
-        check={view === 'side' && !photo.found.noseTip ? all : toCheck(view, photo.found)}
         hidden={photo.hidden}
         seen={photo.seen}
-        onSeen={(id) => update(view, (value) => ({ ...value, seen: [...value.seen, id] }))}
+        focus={focus}
+        onSeen={(ids) => update(view, (value) => ({ ...value, seen: [...value.seen, ...ids] }))}
         sample={{ url: SAMPLE[view], width: SAMPLE.width, height: SAMPLE.height, points: demo?.[view].points ?? null }}
-        warnings={view === 'front' ? (front ? warnings(front.result) : []) : side?.turned ? ['The head is not fully sideways, so the side values will be off. A photo at exactly 90 degrees works best.'] : []}
+        warnings={view === 'front' ? (front ? warnings(front) : []) : side?.turned ? ['The head is not fully sideways, so the side values will be off. A photo at exactly 90 degrees works best.'] : []}
         next={view === 'front' ? 'Next, the side points' : 'Show my report'}
         onChange={(id, point: Point) => update(view, (value) => ({ ...value, points: { ...value.points, [id]: point } }))}
         onHidden={(id, hidden) => update(view, (value) => ({ ...value, hidden: hidden ? [...value.hidden, id] : value.hidden.filter((other) => other !== id) }))}
@@ -290,7 +355,8 @@ export default function App() {
           {!inFlow && (
             <div className="pages">
               <button type="button" aria-current={step === 'method' ? 'page' : undefined} onClick={() => go('method')}>How it scores</button>
-              {(stars.length > 0 || account.owner) && <button type="button" aria-current={step === 'stars' ? 'page' : undefined} onClick={() => go('stars')}>Celebrities</button>}
+              <button type="button" aria-current={step === 'stars' ? 'page' : undefined} onClick={() => go('stars')}>Celebs</button>
+              <button type="button" aria-current={step === 'support' ? 'page' : undefined} onClick={() => go('support')}>Support</button>
               {account.user && <button type="button" aria-current={step === 'scans' ? 'page' : undefined} onClick={() => go('scans')}>My reports</button>}
             </div>
           )}
@@ -306,7 +372,10 @@ export default function App() {
         {step === 'method' && <Method onStart={start} />}
         {step === 'stars' && <Celebrities list={stars} id={star} owner={account.owner} onOpen={(id) => go('stars', id)} onStart={start} onChanged={findStars} />}
 
-        {step === 'photos' && (
+        {step === 'support' && <Support onMethod={() => go('method')} />}
+
+        {!isPage(step) && !awake && <p className="page lead" role="status">Opening your photos</p>}
+        {step === 'photos' && awake && (
           <section className="photos">
             <div className="photos-text">
               <h1>Add both photos</h1>
@@ -329,6 +398,16 @@ export default function App() {
                 ))}
               </div>
               {notice && <p className="notice" role="alert">{notice}</p>}
+              {front && (
+                <label className="pick distance">How far was the camera from the face?
+                  <select value={front.distance ?? ''} onChange={(event) => { const distance = Number(event.target.value) || undefined; setStored(false); setFront((value) => value && { ...value, distance }) }}>
+                    {front.read && <option value={front.read}>{front.read < 100 ? `${front.read} cm` : `${(front.read / 100).toFixed(1)} meters`}, read from the photo</option>}
+                    <option value="">2 meters or more, or not sure</option>
+                    <option value="101">About 1 meter</option>
+                    <option value="50">Arm's length, a selfie</option>
+                  </select>
+                </label>
+              )}
               <ul className="tips">
                 <li><b>Distance</b>Stand 2 meters away and use the back camera at 2x zoom.</li>
                 <li><b>Level</b>Camera at eye height, head straight, chin not lowered.</li>
@@ -336,6 +415,7 @@ export default function App() {
                 <li><b>Face</b>Lips closed, glasses off, hair brushed back, neck visible.</li>
               </ul>
               <p className="small">Click or tap a canvas, drop a photo on it, or paste one.</p>
+              {account.owner && <Commons busy={busy !== null} onPick={addPhoto} />}
             </div>
           </section>
         )}
@@ -355,11 +435,14 @@ export default function App() {
               onHair={setHair}
               reference={reference}
               onReference={setReference}
-              onFix={(view, point) => { update(view, (value) => ({ ...value, hidden: value.hidden.filter((id) => id !== point) })); go(view) }}
+              onFix={(view, point) => { update(view, (value) => ({ ...value, hidden: value.hidden.filter((id) => id !== point) })); go(view, undefined, point) }}
               opened={opened}
               extras={outcome.extras}
               report={{ reference, hair, front, side }}
               account={account}
+              stored={stored}
+              onStored={() => setStored(true)}
+              credits={{ front: front.credit, side: side.credit }}
               onPass={() => setPassOpen(true)}
               onResults={() => go('scans')}
               onCelebrities={() => { findStars(); go('stars') }}
@@ -374,14 +457,14 @@ export default function App() {
         )}
 
         {step === 'scans' && notice && <p className="page notice" role="alert">{notice}</p>}
-        {step === 'scans' && (account.user ? <Scans account={account} busy={busy !== null} onOpen={openSaved} onNew={() => { clear(); go('photos') }} onDeleted={() => setDeleted(true)} /> : <section className="page back"><h1>{deleted ? 'Your account is deleted' : 'You are signed out'}</h1><p className="lead">{deleted ? 'Your sign-in and all saved reports with their photos are gone. You can still measure your face without an account.' : 'Your saved reports are safe. Sign in again to see them.'}</p><div className="row"><button type="button" className="primary" onClick={() => go('home')}>Back to the start</button></div></section>)}
+        {step === 'scans' && (account.user ? <Scans account={account} busy={busy !== null} onOpen={openSaved} onNew={() => { clear(); go('photos') }} onDeleted={() => { clear(); setDeleted(true) }} /> : <section className="page back"><h1>{deleted ? 'Your account is deleted' : 'You are signed out'}</h1><p className="lead">{deleted ? 'Your sign-in and all saved reports with their photos are gone. You can still measure your face without an account.' : 'Your saved reports are safe. Sign in again to see them.'}</p><div className="row"><button type="button" className="primary" onClick={() => go('home')}>Back to the start</button></div></section>)}
       </main>
 
       {camera && <Camera view={camera} onPhoto={onCameraPhoto} onClose={() => setCamera(null)} />}
       {passOpen && <PassDialog account={account} onClose={() => setPassOpen(false)} />}
       <footer className="page">
         <p>Built by <a href="https://shkrelinuri.github.io/portfolio/">Nuri Shkreli</a>. The face, hair and outline models are MediaPipe models by Google. This is not a medical tool.</p>
-        <p><a href="https://github.com/shkrelinuri/face-analysis">Code</a>{accountsOn && <> <a href="./terms.html">Terms{paymentsOn && ' and refunds'}</a> <a href="./privacy.html">Privacy</a></>}</p>
+        <p><a href="#/support" onClick={(event) => { event.preventDefault(); go('support') }}>Support</a> <a href="https://github.com/shkrelinuri/face-analysis">Code</a>{accountsOn && <> <a href="./terms.html">Terms{paymentsOn && ' and refunds'}</a> <a href="./privacy.html">Privacy</a></>}</p>
       </footer>
     </>
   )

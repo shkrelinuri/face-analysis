@@ -115,6 +115,7 @@ function detectIn(model: FaceLandmarker, image: HTMLImageElement, area: [number,
     ...point,
     x: (left + point.x * width) / image.naturalWidth,
     y: (top + point.y * height) / image.naturalHeight,
+    z: (point.z * width) / image.naturalWidth,
   })))
   return { ...found, faceLandmarks }
 }
@@ -165,7 +166,7 @@ function readAgain(model: FaceLandmarker, image: HTMLImageElement, landmarks: Po
   const [cos, sin] = [Math.cos(-angle), Math.sin(-angle)]
   return face.map((point) => {
     const [x, y] = [(point.x * side - side / 2) / scale, (point.y * side - side / 2) / scale]
-    return { x: (x * cos - y * sin + center.x) / width, y: (x * sin + y * cos + center.y) / height }
+    return { x: (x * cos - y * sin + center.x) / width, y: (x * sin + y * cos + center.y) / height, z: (point.z * side) / scale / width }
   })
 }
 
@@ -241,7 +242,7 @@ export async function detectFace(image: HTMLImageElement): Promise<Detection> {
   const found = findFaces(model, image)
   if (!found.faceLandmarks.length) throw new Error('No face found. Use a photo where the face is clear and turned toward the camera.')
   if (found.faceLandmarks.length > 1) throw new Error('More than one face found. Crop the photo to one person.')
-  const first = found.faceLandmarks[0].map(({ x, y }) => ({ x, y }))
+  const first = found.faceLandmarks[0].map(({ x, y, z }) => ({ x, y, z }))
   if (Math.abs(headPose(first, found.facialTransformationMatrixes[0].data, image.naturalWidth / image.naturalHeight).yaw) > 32) {
     throw new Error('The face is turned too far. Use a photo that looks straight at the camera.')
   }
@@ -256,6 +257,7 @@ export async function detectFace(image: HTMLImageElement): Promise<Detection> {
   const landmarks = readings.length < 3 ? first : first.map((_, index) => ({
     x: readings.reduce((sum, reading) => sum + reading[index].x, 0) / readings.length,
     y: readings.reduce((sum, reading) => sum + reading[index].y, 0) / readings.length,
+    z: readings.reduce((sum, reading) => sum + reading[index].z!, 0) / readings.length,
   }))
   await pause()
   // The outline models are a bonus. If they fail, the hairline and neck stay a first guess.

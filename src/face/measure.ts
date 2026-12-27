@@ -1,6 +1,7 @@
 // Face measurements from named points, compared with published averages. No DOM here, so it can be tested in Node.
 
 import { PHOTO } from './photo.ts'
+import { faceOn, type Deep } from './straight.ts'
 
 export type Point = { x: number; y: number }
 export type Points = Record<string, Point>
@@ -175,6 +176,8 @@ export const DEFINITIONS: Definition[] = [
   { id: 'eyesInFace', view: 'front', group: 'proportions', label: 'Eye line in the face', explain: 'Outer eye corners, as a share of the width of the face.', unit: '%', norm: share([[90.4, 4.68], [134.97, 5.44]], [[86.58, 3.2], [128.22, 6.37]], 100), source: 'granada', derived: true, value: (p) => (distance(p.eyeOuterL, p.eyeOuterR) / faceWidth(p)) * 100, lines: [['eyeOuterL', 'eyeOuterR'], ['faceL', 'faceR']] },
   { id: 'fwhr', view: 'front', group: 'proportions', label: 'Width to upper face height', explain: 'Width of the face, divided by brow to upper lip (often called FWHR).', unit: '×', value: (p) => faceWidth(p) / height(p, 'glabella', 'lipTop'), lines: [['faceL', 'faceR'], ['glabella', 'lipTop']] },
 
+  { id: 'faceHeight', view: 'front', group: 'proportions', label: 'Whole face height to width', explain: 'Hairline to chin, divided by the width of the face.', unit: '×', value: (p) => height(p, 'hairline', 'chin') / faceWidth(p), lines: [['hairline', 'chin'], ['faceL', 'faceR']] },
+
   // Front: eyes and brows
   { id: 'eyeSpacing', view: 'front', group: 'eyes', label: 'Eye spacing', explain: 'Gap between the inner corners, as a share of the outer corners.', unit: '%', norm: pair(COLOGNE.inner, COLOGNE.outer, 100), source: 'cologne', derived: true, value: (p) => (distance(p.eyeInnerL, p.eyeInnerR) / distance(p.eyeOuterL, p.eyeOuterR)) * 100, lines: [['eyeInnerL', 'eyeInnerR']] },
   { id: 'eyeToGap', view: 'front', group: 'eyes', label: 'Eye width to gap', explain: 'Width of one eye, divided by the gap between the eyes. 1 means the gap is one eye wide.', unit: '×', norm: pair(COLOGNE.eye, COLOGNE.inner), source: 'cologne', derived: true, value: (p) => eyeWidth(p) / distance(p.eyeInnerL, p.eyeInnerR), lines: [...eyeLines, ['eyeInnerL', 'eyeInnerR']] },
@@ -211,7 +214,9 @@ export const DEFINITIONS: Definition[] = [
   { id: 'jawToForehead', view: 'front', group: 'jaw', label: 'Jaw to forehead width', explain: 'Width at the jaw corners, divided by the width beside the brows.', unit: '×', value: (p) => jawWidth(p) / distance(p.templeL, p.templeR), lines: [['jawL', 'jawR'], ['templeL', 'templeR']] },
   { id: 'faceToJaw', view: 'front', group: 'jaw', label: 'Face height to jaw width', explain: 'Nose bridge to chin, divided by the jaw width.', unit: '×', norm: norm([1.06, 0.09], [1.12, 0.09]), source: 'granada', value: (p) => height(p, 'nasion', 'chin') / jawWidth(p), lines: [['nasion', 'chin'], ['jawL', 'jawR']] },
   { id: 'lowerToJaw', view: 'front', group: 'jaw', label: 'Lower face to jaw width', explain: 'Nose base to chin, divided by the jaw width.', unit: '×', norm: norm([0.59, 0.08], [0.62, 0.06]), source: 'granada', value: (p) => height(p, 'noseBase', 'chin') / jawWidth(p), lines: [['noseBase', 'chin'], ['jawL', 'jawR']] },
-  { id: 'jawSlope', view: 'front', group: 'jaw', label: 'Jaw slope', explain: 'Angle at the chin between the two jaw corners. Smaller means a more pointed face.', unit: '°', value: (p) => angleAt(p.jawL, p.chin, p.jawR), lines: [['jawL', 'chin'], ['chin', 'jawR']] },
+  { id: 'jawCorner', view: 'front', group: 'jaw', label: 'Jaw corner from the front', explain: 'Angle at the jaw corner between the side of the face and the chin, both sides averaged. Smaller means a squarer jaw.', unit: '°', value: (p) => both((s) => angleAt(p[`face${s}`], p[`jaw${s}`], p.chin)), lines: [['faceL', 'jawL'], ['jawL', 'chin'], ['faceR', 'jawR'], ['jawR', 'chin']] },
+  { id: 'jawSlope', view: 'front', group: 'jaw', label: 'Jaw to chin angle', explain: 'Angle at the chin between the two jaw corners. Smaller means a more pointed face.', unit: '°', value: (p) => angleAt(p.jawL, p.chin, p.jawR), lines: [['jawL', 'chin'], ['chin', 'jawR']] },
+  { id: 'eyesNoseJaw', view: 'front', group: 'jaw', label: 'Eyes and jaw in line', explain: 'The V from the outer eye corners to the nose base, minus the V of the jaw at the chin. Close to 0° means they run in parallel.', unit: '°', value: (p) => angleAt(p.eyeOuterL, p.noseBase, p.eyeOuterR) - angleAt(p.jawL, p.chin, p.jawR), lines: [['eyeOuterL', 'noseBase'], ['noseBase', 'eyeOuterR'], ['jawL', 'chin'], ['chin', 'jawR']] },
   { id: 'chinCenter', view: 'front', group: 'jaw', label: 'Chin off center', explain: 'How far the chin is from the middle line, as a share of the face width. A turned head adds to it.', unit: '%', value: (p) => offCenter(p, 'chin'), lines: [['glabella', 'chin']] },
   { id: 'neck', view: 'front', group: 'jaw', label: 'Neck to jaw width', explain: 'Width of the neck, as a share of the jaw width.', unit: '%', value: (p) => (distance(p.neckL, p.neckR) / jawWidth(p)) * 100, lines: [['neckL', 'neckR'], ['jawL', 'jawR']] },
   { id: 'neckToFace', view: 'front', group: 'jaw', label: 'Neck to face width', explain: 'Width of the neck, as a share of the width of the face. The survey measured around the neck, so the width is worked out from that, with a wider spread because a photo is less exact.', unit: '%', norm: norm([88.8, 7], [78.5, 6.5]), source: 'army', derived: true, value: (p) => (distance(p.neckL, p.neckR) / faceWidth(p)) * 100, lines: [['neckL', 'neckR'], ['faceL', 'faceR']] },
@@ -316,8 +321,9 @@ export function measure(view: View, points: Points, reference: Reference, readin
   })
 }
 
-/** Average distance between each point and the mirror image of its partner, as a share of the face width. */
-export function asymmetry(landmarks: Point[], width: number, height: number) {
+/** Average distance between each point and the mirror image of its partner, as a share of the face width. The turn of the head is taken out first. */
+export function asymmetry(seen: Deep[], width: number, height: number) {
+  const landmarks = faceOn(seen, width, height)
   const at = (index: number) => ({ x: landmarks[index].x * width, y: landmarks[index].y * height })
   const pairs = [[33, 263], [133, 362], [70, 300], [105, 334], [107, 336], [234, 454], [58, 288], [172, 397], [129, 358], [61, 291], [205, 425]]
   const middles = pairs.map(([l, r]) => ({ x: (at(l).x + at(r).x) / 2, y: (at(l).y + at(r).y) / 2 }))

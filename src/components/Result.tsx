@@ -6,6 +6,7 @@ import type { HairReading } from '../face/hair'
 import type { SkinStats } from '../face/skin'
 import { drawCard } from '../photo/card'
 import { saveFile } from '../photo/photo'
+import type { Credit } from './Commons'
 import { Explore, grade, nameOf } from './Explore'
 import { Halves } from './Halves'
 import { HairPicker } from './HairPicker'
@@ -29,6 +30,11 @@ type Props = {
   onFix: (view: View, point: string) => void
   /** The name of a saved report that was opened again. */
   opened?: string
+  /** Saved in the account already, also from before a refresh. */
+  stored: boolean
+  onStored: () => void
+  /** Who took the photos, when they came from Wikimedia Commons. */
+  credits: Partial<Record<View, Credit>>
   account: Account
   onPass: () => void
   onResults: () => void
@@ -46,13 +52,14 @@ const CHANGE: Record<Pillar, string> = {
   dimorphism: 'Brows, hair and a beard change how masculine or feminine a face reads, and so does a stronger neck. The bone under them stays the same.',
 }
 
-export function Result({ rating, measured, extras, report, photos, asymmetry, skin, hair, onHair, reference, onReference, onFix, opened, account, onPass, onResults, onCelebrities }: Props) {
+export function Result({ rating, measured, extras, report, photos, asymmetry, skin, hair, onHair, reference, onReference, onFix, opened, stored, onStored, credits, account, onPass, onResults, onCelebrities }: Props) {
   const [pillar, setPillar] = useState<Pillar>('harmony')
   const [group, setGroup] = useState<Group | 'all'>('all')
   const [start, setStart] = useState<string | undefined>()
   const [label, setLabel] = useState('')
   const [withPhotos, setWithPhotos] = useState(true)
-  const [saved, setSaved] = useState<'no' | 'busy' | 'yes'>('no')
+  const [saving, setSaving] = useState(false)
+  const saved = saving ? 'busy' : stored ? 'yes' : 'no'
   const [face, setFace] = useState<'photo' | 'eyes' | 'none'>('photo')
   const [message, setMessage] = useState('')
 
@@ -80,8 +87,8 @@ export function Result({ rating, measured, extras, report, photos, asymmetry, sk
     try { await work() } catch (error) { if ((error as Error).name !== 'AbortError') setMessage((error as Error).message || 'That did not work. Try again.') }
   }
   const save = () => attempt(async () => {
-    setSaved('busy')
-    try { await saveScan(rating, measured, extras, reference, label, withPhotos ? report : undefined); setSaved('yes') } catch (error) { setSaved('no'); throw error }
+    setSaving(true)
+    try { await saveScan(rating, measured, extras, reference, label, withPhotos ? report : undefined); onStored() } finally { setSaving(false) }
   })
 
   const makeCard = () => {
@@ -260,14 +267,14 @@ export function Result({ rating, measured, extras, report, photos, asymmetry, sk
         {message && <p className="notice" role="alert">{message}</p>}
       </section>
 
-      {account.owner && <AddCelebrity onAdd={async (text) => { await addCelebrity(text, measured, extras, reference, { front: photos.front, side: photos.side }); onCelebrities() }} />}
+      {account.owner && <AddCelebrity credits={credits} onAdd={async (text) => { await addCelebrity(text, measured, extras, reference, { front: photos.front, side: photos.side }); onCelebrities() }} />}
     </div>
   )
 }
 
 /** Only the owner of the site sees this. */
-function AddCelebrity({ onAdd }: { onAdd: (text: CelebrityText) => Promise<void> }) {
-  const [text, setText] = useState<CelebrityText>({ name: '', known_for: '', front_credit: '', side_credit: '', source: '' })
+function AddCelebrity({ credits, onAdd }: { credits: Partial<Record<View, Credit>>; onAdd: (text: CelebrityText) => Promise<void> }) {
+  const [text, setText] = useState<CelebrityText>({ name: '', known_for: '', front_credit: credits.front?.text ?? '', side_credit: credits.side?.text ?? '', source: [...new Set([credits.front?.page, credits.side?.page].filter(Boolean))].join(' ') })
   const [allowed, setAllowed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
@@ -282,7 +289,7 @@ function AddCelebrity({ onAdd }: { onAdd: (text: CelebrityText) => Promise<void>
       try { await onAdd(text) } catch (error) { setProblem((error as Error).message) }
       setBusy(false)
     }}>
-      <h2>Add this face to Celebrities</h2>
+      <h2>Add this face to Celebs</h2>
       <p>Only you see this, because you run the site. Both photos and the scores become public.</p>
       <div className="fields">
         {field('name', 'Name', 'Full name', 80)}

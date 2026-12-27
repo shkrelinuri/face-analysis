@@ -123,7 +123,7 @@ test('5 is the average on every pillar', () => {
     assert.deepEqual([angularity, dimorphism], [5, 5])
   }
   assert.ok(Math.abs(skinScale(0.035) - 5) < 0.1)
-  assert.equal(symmetryScale(1.2), 5)
+  assert.equal(symmetryScale(0.9), 5)
 })
 
 test('a weak pillar pulls more than a strong one lifts', () => {

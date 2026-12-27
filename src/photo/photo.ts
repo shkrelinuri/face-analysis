@@ -2,7 +2,7 @@ import { openImage } from '../analysis/detect'
 import type { Point } from '../face/measure'
 
 export type Box = [left: number, top: number, width: number, height: number]
-export type Photo = { url: string; width: number; height: number }
+export type Photo = { url: string; width: number; height: number; /** The picture itself, for keeping it over a refresh. */ blob?: Blob }
 
 const MAX_SIDE = 2600
 
@@ -18,7 +18,7 @@ export async function openPhoto(file: Blob): Promise<Photo> {
     canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.95))
     if (!blob) throw new Error('This photo could not be opened. Try a smaller one.')
-    return { url: URL.createObjectURL(blob), width: canvas.width, height: canvas.height }
+    return { url: URL.createObjectURL(blob), blob, width: canvas.width, height: canvas.height }
   } finally {
     URL.revokeObjectURL(original)
   }

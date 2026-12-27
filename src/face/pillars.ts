@@ -34,7 +34,7 @@ export type Scored = Pick<Measured, 'id' | 'view' | 'group' | 'z' | 'score'>
 /** Parts of the same jaw go together a little, so they say less than separate measurements would. */
 const TOGETHER = 0.1
 /** Average and spread of the raw harmony of ordinary people in photos, from the photos behind PHOTO. */
-const NORMAL = { front: [84, 6], side: [82, 7], both: [83.3, 5] } as const
+const NORMAL = { front: [85, 6], side: [82, 7], both: [84, 5] } as const
 /** The same for the overall score. Four pillars even each other out, so a high overall score is rarer than one high pillar. */
 const OVERALL = [5, 0.75] as const
 
@@ -84,7 +84,7 @@ function combine(pillar: 'angularity' | 'dimorphism', items: Scored[], reference
 /** No study gives an average for these three, so the scales were set by looking at about 30 test photos. */
 const HAIR = [6.5, 6, 4.5, 3.5, 2.5, 2, 2]
 export const skinScale = (marks: number) => clamp(5 - 1.6 * Math.log((marks * 100 + 0.5) / 4), 1, 9)
-export const symmetryScale = (percent: number) => clamp(5 - 2 * Math.log2(Math.max(percent, 0.1) / 1.2), 1, 9)
+export const symmetryScale = (percent: number) => clamp(5 - 2 * Math.log2(Math.max(percent, 0.1) / 0.9), 1, 9)
 
 /** Jaw values that say the same as the sharp ones, seen from another side. */
 const SHARP_TOO: Record<string, 1 | -1> = { jawToEyes: 1, lowerToJaw: -1 }

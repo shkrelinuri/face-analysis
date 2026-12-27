@@ -25,10 +25,11 @@ Twenty-two are shown but not scored, because I found no average that fits how th
 1. **Photos:** both the front and the side photo come first. Click a canvas, drop, paste, or use the camera.
 2. **Front points:** [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) reads the face five more times, slightly zoomed and turned, and the readings are averaged. A hair model finds the hairline and a person model finds the neck.
 3. **Side points:** face models fail at a full side view, so `src/face/profile.ts` traces the outline of the head and finds the nose, lips, chin, throat, crown and back of the head on it. The hair tells which way the head looks.
-4. **Check:** every point can be dragged, with a magnifier. Points the models only guess, such as the ear and the skull under the hair, are scored only once the person has confirmed them.
-5. **Compare:** each value is turned into standard deviations from the average for men or women. `src/face/photo.ts` first corrects the study averages for photos, because a point on a photo is not what a caliper measures. The skull is measured as if the head were level, even in a tilted photo.
-6. **Hair:** `src/face/hair.ts` compares the hairline at the temples and in the middle, and checks for hair along the top and back of the skull. The person can correct it.
-7. **Score:** `src/face/pillars.ts` builds four pillars from 0 to 10, where 5 is the average person:
+4. **Check:** the page walks through all 61 points one by one, next to an example. Every point can be dragged, with a magnifier. Photos and points are kept in IndexedDB for the tab, so a refresh does not lose them. Points the models only guess, such as the ear and the skull under the hair, are scored only once the person has confirmed them.
+5. **Straighten:** `src/face/straight.ts` uses the depth of each point to level a leaning head and to undo the stretch of a close selfie. The camera distance comes from the focal length in the photo or from the person. On a 3D head seen from known positions, the average error fell from 0.55 to 0.35 standard deviations at a 15° tilt, and from 0.76 to 0.42 at 40 cm.
+6. **Compare:** each value is turned into standard deviations from the average for men or women. `src/face/photo.ts` first corrects the study averages for photos, because a point on a photo is not what a caliper measures. The skull is measured as if the head were level, even in a tilted photo.
+7. **Hair:** `src/face/hair.ts` compares the hairline at the temples and in the middle, and checks for hair along the top and back of the skull. The person can correct it.
+8. **Score:** `src/face/pillars.ts` builds four pillars from 0 to 10, where 5 is the average person:
 
 | Pillar | Weight | What it uses |
 | --- | --- | --- |
@@ -43,7 +44,7 @@ The overall score is a weighted geometric mean, so a weak pillar pulls it down m
 
 Signing in is optional. A saved report holds the numbers, and with the photos also a small copy of both and their points, so it opens again exactly as it was. Photos sit in a private Supabase bucket behind row level security, and are deleted with the report or the account. Reports are scored again from their values when they are read, so old and new ones stay comparable.
 
-The Celebrities pages are filled by the site owner from the report screen, with a credit and license for each photo.
+The Celebs pages are filled by the site owner from the report screen. The owner can search Wikimedia Commons for photos with a free license, and the credits are filled in.
 
 ## Where the averages come from
 

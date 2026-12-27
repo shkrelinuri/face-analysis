@@ -21,12 +21,12 @@ export function Celebrities({ list, id, owner, onOpen, onStart, onChanged }: Pro
     .sort((a, b) => (order === 'name' ? a.name.localeCompare(b.name) : scoreOf(b, order) - scoreOf(a, order)))
   return (
     <section className="page stars">
-      <h1>Celebrities</h1>
+      <h1>Celebs</h1>
       <p className="lead">Well-known faces, measured from one front and one side photo with the same method as yours.</p>
       {owner && (
         <div className="owner-note">
           <h2>Add someone</h2>
-          <p>Measure two photos of the person like any other face. At the end of the report you will find <b>Add this face to Celebrities</b>. Only you see it. Use photos with a license that allows it, for example from <a href="https://commons.wikimedia.org/">Wikimedia Commons</a>, and write who took them.</p>
+          <p>On the photo step you can search Wikimedia Commons and pick a front and a side photo. Then measure the person like any other face. At the end of the report you will find <b>Add this face to Celebs</b>. Only you see it.</p>
           <button type="button" className="primary" onClick={onStart}>Measure a celebrity</button>
         </div>
       )}
@@ -61,7 +61,7 @@ function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; ow
   const { rating } = star
   return (
     <section className="page star">
-      <button type="button" className="text" onClick={onBack}>All celebrities</button>
+      <button type="button" className="text" onClick={onBack}>All celebs</button>
       <div className="star-top">
         <div className="star-photos">
           {(['front', 'side'] as const).map((view) => <figure key={view}><img src={star.photo[view]} alt={`${star.name}, ${view}`} /><figcaption>Photo: {star[`${view}_credit`]}</figcaption></figure>)}
@@ -76,11 +76,11 @@ function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; ow
       </div>
       <h2>Match with the average</h2>
       <ul className="match">{GROUPS.filter(({ id }) => rating.groups[id] !== undefined).map(({ id, label }) => <li key={id}><span>{label}</span><span className="bar-track"><i style={{ width: `${rating.groups[id]}%` }} /></span><b>{rating.groups[id]}%</b></li>)}</ul>
-      <div className="row"><button type="button" className="primary big" onClick={onStart}>Measure my face</button>{star.source && <a href={star.source} rel="noopener">Where the photos are from</a>}</div>
+      <div className="row"><button type="button" className="primary big" onClick={onStart}>Measure my face</button>{star.source.split(' ').filter(Boolean).map((link, index, all) => <a key={link} href={link} rel="noopener">{all.length < 2 ? 'Where the photos are from' : index ? 'Side photo page' : 'Front photo page'}</a>)}</div>
       <p className="small">Measured from these two photos. An estimate of proportions, not an opinion about the person, who has not endorsed this site.</p>
       {owner && (asking
         ? <div className="ask"><p>Remove {star.name}?</p><button type="button" className="remove" onClick={async () => { try { await deleteCelebrity(star.id); onChanged(); onBack() } catch (error) { setProblem((error as Error).message) } }}>Remove</button><button type="button" className="secondary" onClick={() => setAsking(false)}>Keep</button></div>
-        : <button type="button" className="text" onClick={() => setAsking(true)}>Remove from Celebrities</button>)}
+        : <button type="button" className="text" onClick={() => setAsking(true)}>Remove from Celebs</button>)}
       {problem && <p className="notice" role="alert">{problem}</p>}
     </section>
   )
