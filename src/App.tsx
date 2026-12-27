@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AccountMenu } from './account/AccountMenu'
 import { PassDialog } from './account/PassDialog'
 import { Scans } from './account/Scans'
 import { accountsOn, paymentsOn, useAccount } from './account/account'
@@ -16,6 +17,8 @@ import { skinScore } from './face/skin'
 import { cropTo, openPhoto, type Box, type Photo } from './photo/photo'
 
 const SAMPLE = { front: './samples/front.jpg', side: './samples/side.jpg', frontPoints: './samples/front-points.json', sidePoints: './samples/side-points.json', width: 900, height: 1125 }
+/** What the hair model reads on the side picture of the sample. */
+const SAMPLE_HAIR: SideHair = { top: 1, back: 1 }
 // The written feedback needs its own server, so it only appears when that is set up.
 const WrittenReport = import.meta.env.VITE_API_URL ? lazy(() => import('./report/WrittenReport')) : null
 
@@ -26,7 +29,7 @@ type Front = Side & { result: FrontResult; file?: File }
 
 const INFO = { front: FRONT_POINTS, side: SIDE_POINTS }
 /** The model only knows roughly where these are, or hair hides them. */
-const CHECK = { front: ['hairline'], side: ['tragus', 'gonion', 'alar', 'crown', 'occiput'] }
+const CHECK = { front: ['hairline', 'neckL', 'neckR'], side: ['tragus', 'gonion', 'alar', 'crown', 'occiput'] }
 
 /** Points that are hidden or that nobody has looked at yet. */
 const unsure = (view: View, { hidden, seen }: Side) => [...hidden, ...CHECK[view].filter((id) => !seen.includes(id))]
@@ -86,6 +89,7 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [camera, setCamera] = useState<View | null>(null)
   const [passOpen, setPassOpen] = useState(false)
+  const [deleted, setDeleted] = useState(false)
 
   useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
   useEffect(() => { void loadSample().then(setDemo) }, [])
@@ -155,10 +159,9 @@ export default function App() {
     const { detection, front: face, side: profile } = demo ?? await loadSample()
     const [result] = await Promise.all([analyzeFront(SAMPLE.front, async () => detection), openImage(SAMPLE.side)])
     clear()
-    // The saved points are used, because the hair model is made for photos and misses drawn hair.
     setFront({ ...face, found: face.points, hidden: [], seen: CHECK.front, result })
-    setSide({ ...profile, found: profile.points, hidden: [], seen: CHECK.side })
-    setHair(0)
+    setSide({ ...profile, found: profile.points, hidden: [], seen: CHECK.side, hair: SAMPLE_HAIR })
+    setHair(undefined)
     setReference('male')
     setSample(true)
     go('report')
@@ -241,7 +244,7 @@ export default function App() {
 
   return (
     <>
-      <header className="bar">
+      <header className={step === 'home' ? 'top home' : 'top'}><div className="bar">
         <button type="button" className="wordmark" onClick={() => go('home')}><img src="./icon.svg" alt="" />FaceScore</button>
         {inFlow && (
           <nav className="steps" aria-label="Steps">
@@ -250,12 +253,12 @@ export default function App() {
         )}
         <nav className="links">
           {step === 'home' && <a href="#method">How it scores</a>}
-          {accountsOn && (account.user
-            ? <button type="button" className="text" onClick={() => go('scans')}>My results</button>
-            : account.ready && <button type="button" className="text" onClick={() => account.signIn().catch((error: Error) => window.alert(error.message))}>Sign in</button>)}
-          <button type="button" className="text" onClick={switchTheme}>{theme === 'dark' ? 'Light' : 'Dark'} mode</button>
+          <button type="button" className="theme" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} onClick={switchTheme}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">{theme === 'dark' ? <><circle cx="12" cy="12" r="4.4" /><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3 7 7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7" /></> : <path d="M20 14.2A8.2 8.2 0 0 1 9.8 4 8.2 8.2 0 1 0 20 14.2Z" />}</svg>
+          </button>
+          {accountsOn && <AccountMenu account={account} onResults={() => { setDeleted(false); go('scans') }} />}
         </nav>
-      </header>
+      </div></header>
 
       <main>
         {step === 'home' && <><Landing sample={demo} measured={demo?.measured ?? []} busy={busy === 'sample'} onStart={start} onSample={showSample} />{notice && <p className="page notice" role="alert">{notice}</p>}</>}
@@ -307,6 +310,7 @@ export default function App() {
               sample={sample}
               account={account}
               onPass={() => setPassOpen(true)}
+              onResults={() => go('scans')}
             />
             {WrittenReport && front.file && <Suspense fallback={null}><WrittenReport file={front.file} /></Suspense>}
             <div className="page row after">
@@ -316,7 +320,7 @@ export default function App() {
           </>
         )}
 
-        {step === 'scans' && (account.user ? <Scans account={account} onNew={start} /> : <section className="page"><h1>You are signed out</h1><div className="row"><button type="button" className="primary" onClick={() => go('home')}>Back to the start</button></div></section>)}
+        {step === 'scans' && (account.user ? <Scans account={account} onNew={start} onDeleted={() => setDeleted(true)} /> : <section className="page back"><h1>{deleted ? 'Your account is deleted' : 'You are signed out'}</h1><p className="lead">{deleted ? 'Your sign-in and all saved results are gone. You can still measure your face without an account.' : 'Your saved results are safe. Sign in again to see them.'}</p><div className="row"><button type="button" className="primary" onClick={() => go('home')}>Back to the start</button></div></section>)}
       </main>
 
       {camera && <Camera view={camera} onPhoto={onCameraPhoto} onClose={() => setCamera(null)} />}

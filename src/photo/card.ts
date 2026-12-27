@@ -5,7 +5,7 @@ import type { Box } from './photo'
 
 type Card = { rating: Rating; photo?: { url: string; crop: Box }; hideEyes?: { x: number; y: number; width: number; height: number; angle: number } }
 
-const [INK, DEEP, LINE, SOFT] = ['#f3f5f3', '#0f3039', '#ffb48a', '#a9c0c4']
+const [INK, DEEP, LINE, SOFT] = ['#ffffff', '#1f38e5', '#ffdc3d', '#d3daff']
 const FONT = "'Mona Sans Variable', Arial, sans-serif"
 
 /** Draws the result as a picture for sharing. */
@@ -50,7 +50,7 @@ export async function drawCard({ rating, photo, hideEyes }: Card): Promise<Blob>
   const parts: [string, number | undefined][] = [['Facial harmony', rating.harmony], ['Skin clearness', rating.skin], ['Hair', rating.hair]]
   parts.forEach(([label, score], index) => {
     const y = 460 + index * 74
-    context.fillStyle = '#2c5561'
+    context.fillStyle = '#6b7df5'
     context.fillRect(column, y - 48, 1020 - column, 2)
     text(label, column, y, 34)
     text(score === undefined ? 'not scored' : String(score), 1020, y, score === undefined ? 30 : 40, 700, INK, 'right')
@@ -64,10 +64,10 @@ export async function drawCard({ rating, photo, hideEyes }: Card): Promise<Blob>
     context.closePath()
   }
   context.lineWidth = 2
-  context.strokeStyle = '#2c5561'
+  context.strokeStyle = '#6b7df5'
   for (const share of [0.25, 0.5, 0.75, 1]) { shape(() => share); context.stroke() }
   shape((index) => (rating.groups[GROUPS[index].id] ?? 0) / 100)
-  context.fillStyle = 'rgb(255 180 138 / .28)'
+  context.fillStyle = 'rgb(255 255 255 / .2)'
   context.fill()
   context.lineWidth = 5
   context.strokeStyle = LINE

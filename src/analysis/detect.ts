@@ -198,10 +198,13 @@ async function findExtras(image: HTMLImageElement, landmarks: Point[]): Promise<
     break
   }
 
-  // Below the chin, measure the person from the middle line outward and keep the narrowest row.
+  // Measure the person from the middle line outward and keep the narrowest row. A strong neck starts beside
+  // the jaw and only gets wider below the chin, so start a little above it when the photo shows the neck.
+  const below = { x: chin.x - up.x * face * 0.12, y: chin.y - up.y * face * 0.12 }
+  const showsNeck = below.y < height && sample(person, below.x, below.y) >= 0.5
   const mean = Math.hypot(right.x - left.x, right.y - left.y)
   let narrowest = mean * 1.02
-  for (let distance = face * 0.06; distance < face * 0.45; distance += step) {
+  for (let distance = face * (showsNeck ? -0.2 : 0.06); distance < face * 0.45; distance += step) {
     const center = { x: chin.x - up.x * distance, y: chin.y - up.y * distance }
     if (center.y >= height || sample(person, center.x, center.y) < 0.5) break
     const reach = (direction: number) => {

@@ -14,11 +14,11 @@ Measures a face from a front and a side photo, takes 74 measurements of the face
 | Eyes and brows | 10 | 6 | spacing, tilt, opening, brow height |
 | Nose | 12 | 10 | width, length, projection, nasofrontal and nasolabial angles |
 | Mouth | 13 | 9 | width, fullness, lip projection, E-line |
-| Jaw and chin | 16 | 9 | jaw width, gonial angle, chin projection, neck width |
+| Jaw and chin | 16 | 10 | jaw width, gonial angle, chin projection, neck width |
 | Profile | 6 | 5 | convexity, face depth, midface height |
 | Head and skull | 9 | 6 | skull height to length, face compared with skull, skull behind the ear |
 
-Twenty-three are shown but not scored, because I found no average that fits how they are measured from a photo. Three skull values are only scored for men, because that survey had no women. It also reads skin marks, dark and red spots, under-eye darkness, left-right difference, and an estimated Norwood hair stage from both photos.
+Twenty-two are shown but not scored, because I found no average that fits how they are measured from a photo. Three skull values are only scored for men, because that survey had no women. It also reads skin marks, dark and red spots, under-eye darkness, left-right difference, and an estimated Norwood hair stage from both photos.
 
 ## How it works
 
@@ -30,11 +30,11 @@ Twenty-three are shown but not scored, because I found no average that fits how 
 6. **Hair:** `src/face/hair.ts` compares the hairline at the temples and in the middle, and checks for hair along the top and back of the skull. The person can correct it.
 7. **Report:** harmony is the mean of the seven categories. It counts 70%, skin 20%, hair 10%. The report lists what lifts and what lowers the score, in points.
 
-The result can be saved as a picture (with the eyes covered or no photo), a PDF or a table.
+The report also shows each half of the face mirrored into a whole one. The result can be saved as a picture (with the eyes covered or no photo), a PDF or a table. Signed-in people can save results, see their score over time, compare two results and download them all.
 
 ## Where the averages come from
 
-- [US Army survey of 6,066 adults](https://ph.health.mil/topics/workplacehealth/ergo/Pages/Anthropometric-Database.aspx) (ANSUR II, ages 18 to 58): skull and face ratios, worked out person by person
+- [US Army survey of 6,066 adults](https://ph.health.mil/topics/workplacehealth/ergo/Pages/Anthropometric-Database.aspx) (ANSUR II, ages 18 to 58): skull, face and neck ratios, worked out person by person
 - [US Air Force survey of 2,420 men](https://github.com/hfelabs-boop/AnthropometricRepo) (1967): positions of ear, brow, chin and crown from the side
 - [US government survey of 3,997 workers](https://nap.nationalacademies.org/resource/11815/Anthrotech_report.pdf) (NIOSH): face, jaw, nose and mouth widths and heights
 - [3D photos of 369 adults](https://kups.ub.uni-koeln.de/74922/) (University of Cologne): eyes and brows
@@ -51,6 +51,7 @@ Some studies give lengths but no ratio. Those ratios and their spread are estima
 - The score shows how close a face is to average. It can't say how attractive someone is.
 - Most samples are small, and averages differ between populations.
 - The studies used calipers, 3D cameras or X-rays, so a value from a photo is not exactly the same thing.
+- The Army measured around the neck. The app works out a width from that as if the neck were round, and uses a wider spread to allow for it.
 - Hair adds to the skull, so thick hair makes it look bigger. The skull points should sit where the bone is.
 - The hair stage is an estimate. A shaved head looks the same as a bald one, and a fringe hides the hairline.
 - The weights, and the skin and hair scales, were chosen for this app.
@@ -99,4 +100,4 @@ The API checks the session, accepts one image up to 8 MB, limits requests, and k
 
 The Capacitor project is in `android/`. Run `npm run mobile:sync` after web changes, then open it with `npm run mobile:android`.
 
-The sample faces are drawings, not photos of real people.
+The man in the sample is computer-generated, not a real person.

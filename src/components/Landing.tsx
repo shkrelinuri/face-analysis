@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { DEFINITIONS, GROUPS, SOURCES, type Group, type Measured, type View } from '../face/measure'
 import { FREE_GROUPS, PRICE, accountsOn, paymentsOn } from '../account/account'
+import { HeroFaces } from './HeroFaces'
 import { Viewer, type Shown } from './Viewer'
 
 type Props = { sample: Record<View, Shown> | null; measured: Measured[]; busy: boolean; onStart: () => void; onSample: () => void }
 
 const SCORED = DEFINITIONS.filter((item) => item.norm).length
-const LAYERS = new Set(['photo', 'points'])
-const TOUR: Record<View, string[]> = { front: ['eyeSpacing', 'jawWidth', 'eyeTilt', 'mouthWidth', 'middleThird'], side: ['nasofrontal', 'skullHeight', 'jawAngle', 'behindEar', 'convexity'] }
+const TOUR: Record<View, string[]> = { front: ['eyeSpacing', 'jawWidth', 'neckToFace', 'mouthWidth', 'middleThird'], side: ['jawAngle', 'skullHeight', 'nasofrontal', 'behindEar', 'convexity'] }
 const COVERS: Record<Group, string> = {
   proportions: 'Facial thirds, height to width, forehead width',
   eyes: 'Spacing, tilt, opening, brow height, pupil distance',
@@ -46,12 +46,8 @@ export function Landing({ sample, measured, busy, onStart, onSample }: Props) {
           <p className="promise">Your photos never leave your device.</p>
         </div>
         <div className="hero-faces">
-          {(['front', 'side'] as const).map((view) => (
-            <figure key={view}>
-              {sample ? <Viewer photo={sample[view]} view={view} active={tour(view)} layers={LAYERS} /> : <div className="viewer" />}
-              <figcaption><b>{tour(view)?.label}</b>{tour(view)?.average && <span>average {tour(view)!.average}</span>}</figcaption>
-            </figure>
-          ))}
+          <div className="hero-notes">{(['front', 'side'] as const).map((view) => { const item = tour(view); return <p key={view}>{item && <><b>{item.label} {item.text}</b><span>average {item.average}</span></>}</p> })}</div>
+          {sample && <HeroFaces sample={sample} active={{ front: tour('front'), side: tour('side') }} />}
         </div>
       </section>
 
@@ -89,7 +85,12 @@ export function Landing({ sample, measured, busy, onStart, onSample }: Props) {
             <div><h3>Free</h3><p>No account needed.</p><ul className="ticks"><li>Overall score and all seven category scores</li><li>{DEFINITIONS.filter((item) => FREE_GROUPS.includes(item.group)).length} measurements of proportions, eyes and brows</li><li>Three things that lift your score and three that lower it</li></ul><button type="button" className="secondary" onClick={onStart}>Measure my face</button></div>
             <div className="best"><h3>Full report, {PRICE} once</h3><p>One payment, no subscription.</p><ul className="ticks"><li>All {DEFINITIONS.length} measurements</li><li>Everything that lifts and lowers your score</li><li>Saved results to compare over time</li></ul><button type="button" className="primary" onClick={onStart}>Start with your photos</button></div>
           </div>
-        ) : <p className="lead">All {DEFINITIONS.length} measurements, no account and no card.</p>}
+        ) : (
+          <>
+            <p className="lead">All {DEFINITIONS.length} measurements, with no account and no card.{accountsOn && ' Sign in with Google only if you want to save your results and follow your progress.'}</p>
+            <div className="row"><button type="button" className="primary big" onClick={onStart}>Measure my face</button></div>
+          </>
+        )}
       </section>
 
       <section className="page method" id="method">

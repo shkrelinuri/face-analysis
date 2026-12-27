@@ -6,6 +6,7 @@ import type { HairReading } from '../face/hair'
 import type { SkinStats } from '../face/skin'
 import { drawCard } from '../photo/card'
 import { saveFile } from '../photo/photo'
+import { Halves } from './Halves'
 import { HairPicker } from './HairPicker'
 import { Radar } from './Radar'
 import { Viewer, type Shown } from './Viewer'
@@ -25,6 +26,7 @@ type Props = {
   sample: boolean
   account: Account
   onPass: () => void
+  onResults: () => void
 }
 type Tab = Group | 'all' | 'skin'
 type Order = 'body' | 'far' | 'near'
@@ -51,7 +53,7 @@ function Range({ z }: { z: number }) {
   )
 }
 
-export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair, reference, onReference, onFix, sample, account, onPass }: Props) {
+export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair, reference, onReference, onFix, sample, account, onPass, onResults }: Props) {
   const [tab, setTab] = useState<Tab>('all')
   const [order, setOrder] = useState<Order>('body')
   const [chosen, setChosen] = useState('eyeSpacing')
@@ -132,9 +134,13 @@ export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair
   return (
     <div className="result">
       <section className="summary">
+        <div className="pair">
+          {(['front', 'side'] as const).map((view) => <Viewer key={view} photo={photos[view]} view={view} group={measured.filter((item) => item.view === view && item.score !== undefined && !isLocked(item))} layers={new Set(['photo', 'lines'])} />)}
+        </div>
         <div className="total">
           <h2>{sample ? 'Score of the sample' : 'Your score'}</h2>
           <p className="score"><strong>{rating.overall}</strong><span>out of 100</span></p>
+          {sample && <p className="made">This man is computer-generated. The app read his two pictures the same way it reads yours.</p>}
           <dl>
             {parts.map(([label, score]) => (
               <div key={label}><dt>{label}</dt><dd>{score === undefined ? <em>Not scored</em> : <><span className="bar-track"><i className={grade(score)} style={{ width: `${score}%` }} /></span><b>{score}</b></>}</dd></div>
@@ -240,14 +246,12 @@ export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair
                 {reference === 'male' && (
                   <section className="hair-read">
                     <h3>Hair: {hair.stage === null ? 'not scored' : `Norwood ${NORWOOD[hair.stage].stage}, ${NORWOOD[hair.stage].label.toLowerCase()}`}</h3>
-                    <p>{hair.corrected ? 'You chose this stage.' : sample ? 'The hair of the drawing was set by hand.' : `Read from your photos. ${hair.seen.note}`}</p>
-                    {!sample && (
-                      <dl>
+                    <p>{hair.corrected ? 'You chose this stage.' : `Read from your photos. ${hair.seen.note}`}</p>
+                    <dl>
                         {hair.seen.recession !== undefined && <div><dt>Temples compared with the middle</dt><dd>{Math.abs(hair.seen.recession) < 0.015 ? 'Same height' : `${Math.round(Math.abs(hair.seen.recession) * 100)}% ${hair.seen.recession > 0 ? 'further back' : 'lower'}`}</dd></div>}
                         {hair.seen.top !== undefined && <div><dt>Hair on the top</dt><dd>{Math.round(hair.seen.top * 100)}%</dd></div>}
                         {hair.seen.back !== undefined && <div><dt>Hair from crown to back</dt><dd>{Math.round(hair.seen.back * 100)}%</dd></div>}
-                      </dl>
-                    )}
+                    </dl>
                     {!sample && <details><summary>Not right? Correct it</summary><HairPicker value={hair.stage} onChange={onHair} />{hair.corrected && <button type="button" className="text" onClick={() => onHair(undefined)}>Use what the photos show</button>}</details>}
                     <p className="small">This is an estimate from two photos, not a diagnosis. The top of the head is only seen from the side.</p>
                   </section>
@@ -271,6 +275,8 @@ export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair
         </div>
       </section>
 
+      <Halves photo={photos.front} asymmetry={asymmetry} />
+
       <section className="save">
         <h2>Save or share</h2>
         {(account.ready || account.user) && !sample && (account.canSave
@@ -278,7 +284,7 @@ export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair
             <div className="row keep">
               <label className="pick">Name <input type="text" maxLength={60} value={label} placeholder="Before haircut" onChange={(event) => setLabel(event.target.value)} /></label>
               <button type="button" className="primary" disabled={saved !== 'no'} onClick={save}>{saved === 'yes' ? 'Saved to my results' : saved === 'busy' ? 'Saving' : 'Save to my results'}</button>
-              <p className="small">Saves the numbers, not the photos.</p>
+              {saved === 'yes' ? <button type="button" className="secondary" onClick={onResults}>See my results</button> : <p className="small">Saves the numbers, not the photos.</p>}
             </div>
           )
           : paymentsOn

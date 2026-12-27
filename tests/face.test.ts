@@ -8,7 +8,8 @@ import { faceSide, headBox, readProfile } from '../src/face/profile.ts'
 import { readSkin, skinScore } from '../src/face/skin.ts'
 
 const load = (name: string) => JSON.parse(readFileSync(new URL(`../public/samples/${name}`, import.meta.url), 'utf8'))
-const side: Points = load('side-points.json')
+/** A drawn head that looks to the right. The outline tests build a whole head around it. */
+const side: Points = JSON.parse(readFileSync(new URL('./side-points.json', import.meta.url), 'utf8'))
 const mesh = load('front-points.json').landmarks
 const front = frontPoints(mesh, 900, 1125)
 
@@ -111,7 +112,7 @@ test('every category counts the same, however many measurements it has', () => {
   assert.ok(Math.abs(harmony - Object.values(groups).reduce((sum, value) => sum + value, 0) / GROUPS.length) <= 1)
 })
 
-/** The sample side face as a flat shape, drawn from its points, with a round head and a neck. */
+/** The drawn side face as a flat shape, drawn from its points, with a round head and a neck. */
 function outline(mirrored: boolean) {
   const [width, height] = [900, 1125]
   const face = ['glabella', 'nasion', 'dorsum', 'noseTip', 'columella', 'noseBase', 'lipUpper', 'stomion', 'lipLower', 'chinFold', 'pogonion', 'menton', 'throat'].map((id) => side[id])
@@ -208,4 +209,16 @@ test('skin tone and soft shadows do not count as marks, spots do', () => {
     const many = skinScore(skin(tone, 22))
     assert.ok(some < 95 && many < some, `${tone}: ${some}, ${many}`)
   }
+})
+
+test('a thin neck costs points, a normal one does not, and an unread neck is not scored', () => {
+  const neck = (share: number, unsure: string[] = []) => {
+    const face = Math.hypot(front.faceR.x - front.faceL.x, front.faceR.y - front.faceL.y)
+    const middle = (front.faceL.x + front.faceR.x) / 2
+    const points = { ...front, neckL: { x: middle - (face * share) / 2, y: 800 }, neckR: { x: middle + (face * share) / 2, y: 800 } }
+    return measure('front', points, 'male', [], unsure).find((item) => item.id === 'neckToFace')!.score
+  }
+  assert.ok(neck(0.87)! > 90)
+  assert.ok(neck(0.5)! < 5)
+  assert.equal(neck(0.87, ['neckL']), undefined)
 })
