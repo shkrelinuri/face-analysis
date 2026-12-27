@@ -1,28 +1,36 @@
 import { useState } from 'react'
-import { CROATIA, GROUPS, SOURCES, type Group, type Measured, type Point, type Points, type Rating, type Reference, type View } from '../face/measure'
+import { CROATIA, GROUPS, NORWOOD, SOURCES, impacts, type Group, type Measured, type Rating, type Reference, type View } from '../face/measure'
+import { FREE_GROUPS, PRICE, accountsOn, saveScan, type Account } from '../account/account'
 import { FRONT_POINTS, SIDE_POINTS } from '../face/points'
+import type { HairReading } from '../face/hair'
 import type { SkinStats } from '../face/skin'
 import { drawCard } from '../photo/card'
-import { saveFile, type Box, type Photo } from '../photo/photo'
+import { saveFile } from '../photo/photo'
+import { HairPicker } from './HairPicker'
 import { Radar } from './Radar'
+import { Viewer, type Shown } from './Viewer'
 
-export type Shown = Photo & { crop: Box; points: Points; mesh?: Point[] }
 type Props = {
   rating: Rating
   measured: Measured[]
   photos: Record<View, Shown>
   asymmetry: number
   skin?: SkinStats
+  hair: { seen: HairReading; stage: number | null; corrected: boolean }
+  /** Undefined goes back to what the photos show. */
+  onHair: (stage: number | null | undefined) => void
   reference: Reference
   onReference: (reference: Reference) => void
   onFix: (view: View, point: string) => void
   sample: boolean
+  account: Account
+  onPass: () => void
 }
 type Tab = Group | 'all' | 'skin'
 type Order = 'body' | 'far' | 'near'
 
 export const grade = (score: number) => (score >= 75 ? 'good' : score >= 40 ? 'fair' : 'poor')
-const list = (items: Measured[]) => items.map((item) => item.label.toLowerCase()).join(', ')
+const signed = (points: number) => `${points > 0 ? '+' : '\u2212'}${Math.abs(points).toFixed(1)}`
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`
 const nameOf = (id: string) => [...FRONT_POINTS, ...SIDE_POINTS].find((item) => item.id === id)!.label.toLowerCase()
 
@@ -43,46 +51,36 @@ function Range({ z }: { z: number }) {
   )
 }
 
-function Viewer({ photo, view, active, group, layers }: { photo: Shown; view: View; active?: Measured; group: Measured[]; layers: Set<string> }) {
-  const unit = photo.crop[2] / 420
-  const draw = (item: Measured, className: string) => item.lines.map(([from, to]) => {
-    const [a, b] = [photo.points[from], photo.points[to]]
-    return <line key={item.id + from + to} className={className} x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={(className === 'faint' ? 1.4 : className === 'under' ? 6 : 3) * unit} />
-  })
-  return (
-    <svg className="viewer" viewBox={photo.crop.join(' ')} role="img" aria-label={`${view === 'front' ? 'Front' : 'Side'} photo with measuring lines`}>
-      {layers.has('photo') && <image href={photo.url} width={photo.width} height={photo.height} />}
-      {layers.has('mesh') && photo.mesh?.map((point, index) => <circle key={index} className="mesh" cx={point.x} cy={point.y} r={1.1 * unit} />)}
-      {layers.has('lines') && group.flatMap((item) => draw(item, 'faint'))}
-      {layers.has('points') && Object.entries(photo.points).map(([id, point]) => <circle key={id} className="dot" cx={point.x} cy={point.y} r={2.4 * unit} strokeWidth={unit} />)}
-      {active && draw(active, 'under')}
-      {active && draw(active, 'bold')}
-      {active && [...new Set(active.lines.flat())].map((id) => <circle key={id} className="dot current" cx={photo.points[id].x} cy={photo.points[id].y} r={4 * unit} strokeWidth={1.2 * unit} />)}
-    </svg>
-  )
-}
-
-export function Result({ rating, measured, photos, asymmetry, skin, reference, onReference, onFix, sample }: Props) {
+export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair, reference, onReference, onFix, sample, account, onPass }: Props) {
   const [tab, setTab] = useState<Tab>('all')
   const [order, setOrder] = useState<Order>('body')
   const [chosen, setChosen] = useState('eyeSpacing')
-  const [open, setOpen] = useState<string | null>('eyeSpacing')
+  const [open, setOpen] = useState<string | null>(null)
+  const [label, setLabel] = useState('')
+  const [saved, setSaved] = useState<'no' | 'busy' | 'yes'>('no')
   const [look, setLook] = useState<View>('front')
   const [layers, setLayers] = useState(() => new Set(['photo', 'points']))
   const [face, setFace] = useState<'photo' | 'eyes' | 'none'>('photo')
   const [saving, setSaving] = useState('')
 
-  const scored = measured.filter((item) => item.score !== undefined)
-  const ranked = [...scored].sort((a, b) => Math.abs(a.z!) - Math.abs(b.z!))
+  // The sample shows the full report, so people see what they would get.
+  const unlocked = account.open || sample
+  const isLocked = (item: Measured) => !unlocked && !FREE_GROUPS.includes(item.group)
+  const effects = impacts(measured, rating.skin, rating.hair)
+  const [lifts, lowers] = [effects.filter(({ points }) => points >= 0.05), effects.filter(({ points }) => points <= -0.05).reverse()]
+  const effectOf = (item: Measured) => effects.find((effect) => effect.item.id === item.id)?.points
+  const most = Math.max(...effects.map(({ points }) => Math.abs(points)), 0.1)
+  const amount = unlocked ? 6 : 3
   const inTab = tab === 'all' ? measured : measured.filter((item) => item.group === tab)
   const shown = order === 'body' ? inTab : [...inTab].sort((a, b) => {
     const [x, y] = [a, b].map((item) => (item.z === undefined ? (order === 'far' ? -1 : 99) : Math.abs(item.z)))
     return order === 'far' ? y - x : x - y
   })
-  const active = inTab.find((item) => item.id === chosen && item.view === look)
+  const active = inTab.find((item) => item.id === chosen && item.view === look && !isLocked(item))
   const waiting = measured.filter((item) => item.unsure)
 
   const choose = (item: Measured) => {
+    if (isLocked(item)) { onPass(); return }
     setChosen(item.id)
     setOpen(open === item.id ? null : item.id)
     setLook(item.view)
@@ -92,6 +90,18 @@ export function Result({ rating, measured, photos, asymmetry, skin, reference, o
     const first = measured.find((item) => item.group === next)
     if (first) { setChosen(first.id); setOpen(null); setLook(first.view) }
   }
+  const show = (item: Measured) => {
+    if (isLocked(item)) { onPass(); return }
+    setTab(item.group)
+    setChosen(item.id)
+    setOpen(item.id)
+    setLook(item.view)
+    window.requestAnimationFrame(() => document.getElementById('explore')?.scrollIntoView({ block: 'start' }))
+  }
+  const save = () => attempt(async () => {
+    setSaved('busy')
+    try { await saveScan(rating, measured, reference, label); setSaved('yes') } catch (error) { setSaved('no'); throw error }
+  })
   const toggle = (layer: string) => setLayers((value) => { const next = new Set(value); if (!next.delete(layer)) next.add(layer); return next })
 
   const makeCard = () => {
@@ -106,12 +116,13 @@ export function Result({ rating, measured, photos, asymmetry, skin, reference, o
   }
   const attempt = async (work: () => Promise<void>) => {
     setSaving('')
-    try { await work() } catch (error) { if ((error as Error).name !== 'AbortError') setSaving('That did not work. Try saving the picture instead.') }
+    try { await work() } catch (error) { if ((error as Error).name !== 'AbortError') setSaving((error as Error).message || 'That did not work. Try again.') }
   }
   const savePicture = () => attempt(async () => saveFile(await makeCard(), 'facescore.png'))
   const share = () => attempt(async () => navigator.share({ files: [new File([await makeCard()], 'facescore.png', { type: 'image/png' })] }))
   const saveTable = () => {
-    const rows = [['Measurement', 'View', 'Category', 'Value', 'Average', 'Score', 'Source'], ...measured.map((item) => [item.label, item.view, GROUPS.find(({ id }) => id === item.group)!.label, item.text, item.average ?? '', item.score ?? '', item.source ? SOURCES[item.source].label : ''])]
+    const open = measured.filter((item) => !isLocked(item))
+    const rows = [['Measurement', 'View', 'Category', 'Value', 'Average', 'Score', 'Source'], ...open.map((item) => [item.label, item.view, GROUPS.find(({ id }) => id === item.group)!.label, item.text, item.average ?? '', item.score ?? '', item.source ? SOURCES[item.source].label : ''])]
     saveFile(new Blob(['\ufeff', rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv' }), 'facescore.csv')
   }
   const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([], 'a.png', { type: 'image/png' })] })
@@ -136,22 +147,44 @@ export function Result({ rating, measured, photos, asymmetry, skin, reference, o
         </div>
       </section>
 
-      <section className="takeaways">
-        <p><b>Closest to average</b>{list(ranked.slice(0, 4))}</p>
-        <p><b>Furthest from average</b>{list(ranked.slice(-4).reverse())}</p>
-        <p><b>How to read it</b>Harmony shows how close the proportions are to the average for {reference === 'male' ? 'men' : 'women'} in published studies. A typical face gets about 76 to 87. Far from average is not the same as unattractive.</p>
+      <section className="effects">
+        {([['What lifts your score', lifts], ['What lowers your score', lowers]] as const).map(([title, items]) => (
+          <div key={title}>
+            <h2>{title}</h2>
+            <ul>
+              {items.slice(0, amount).map(({ item, points }) => (
+                <li key={item.id}>
+                  <button type="button" onClick={() => show(item)}>
+                    <span className="name">{item.label}</span>
+                    <span className="weight" aria-hidden="true"><i className={points > 0 ? 'good' : 'poor'} style={{ width: `${(Math.abs(points) / most) * 100}%` }} /></span>
+                    <b>{signed(points)}</b>
+                    <small>{isLocked(item) ? 'In the full report' : `${item.text}, average ${item.average}`}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        <p className="small">Points of the overall score, next to a measurement that scores a typical 82. A typical face gets a harmony of about 76 to 87. Far from average is not the same as unattractive.</p>
       </section>
+
+      {!unlocked && (
+        <section className="offer">
+          <div><h2>See all {measured.length} measurements</h2><p>Nose, mouth, jaw, profile and skull, plus saved results. {PRICE} once, no subscription.</p></div>
+          <button type="button" className="primary big" onClick={onPass}>Open the full report</button>
+        </section>
+      )}
 
       {waiting.length > 0 && (
         <div className="waiting">
-          <p>{waiting.length} measurements are not scored yet, because some points were not checked.</p>
+          <p>{waiting.length} {waiting.length === 1 ? 'measurement is' : 'measurements are'} not scored, because you marked a point as hidden or did not check it.</p>
           {[...new Set(waiting.map((item) => item.unsure!))].map((id) => <button key={id} type="button" className="secondary" onClick={() => onFix(waiting.find((item) => item.unsure === id)!.view, id)}>Check the {nameOf(id)}</button>)}
         </div>
       )}
 
-      <section className="explore" aria-label="All measurements">
+      <section className="explore" id="explore" aria-label="All measurements">
         <div className="tabs" role="group" aria-label="Category">
-          {([['all', 'All'], ...GROUPS.map(({ id, label }) => [id, label]), ['skin', 'Skin']] as [Tab, string][]).map(([id, label]) => {
+          {([['all', 'All'], ...GROUPS.map(({ id, label }) => [id, label]), ['skin', 'Skin, hair']] as [Tab, string][]).map(([id, label]) => {
             const score = id === 'all' ? undefined : id === 'skin' ? rating.skin : rating.groups[id]
             return <button key={id} type="button" aria-pressed={tab === id} onClick={() => goTo(id)}>{label}{score !== undefined && <b className={grade(score)}>{score}</b>}</button>
           })}
@@ -159,7 +192,7 @@ export function Result({ rating, measured, photos, asymmetry, skin, reference, o
 
         <div className="details">
           <figure>
-            <Viewer photo={photos[look]} view={look} active={active} group={inTab.filter((item) => item.view === look)} layers={layers} />
+            <Viewer photo={photos[look]} view={look} active={active} group={inTab.filter((item) => item.view === look && !isLocked(item))} layers={layers} />
             <div className="layers">
               <div className="segment" role="group" aria-label="Photo">
                 {(['front', 'side'] as const).map((view) => <button key={view} type="button" aria-pressed={look === view} onClick={() => setLook(view)}>{view === 'front' ? 'Front' : 'Side'}</button>)}
@@ -180,17 +213,19 @@ export function Result({ rating, measured, photos, asymmetry, skin, reference, o
             {tab !== 'skin' && (
               <ul className="measures">
                 {shown.map((item) => (
-                  <li key={item.id} className={item.id === chosen ? 'chosen' : undefined}>
+                  <li key={item.id} className={isLocked(item) ? 'locked' : item.id === chosen ? 'chosen' : undefined}>
                     <button type="button" aria-expanded={open === item.id} onClick={() => choose(item)}>
                       <span className="name">{item.label}</span>
-                      <span className="value">{item.text}</span>
-                      {item.z === undefined ? <span className="unscored">{item.unsure ? 'Point not checked' : 'Not scored'}</span> : <><Range z={item.z} /><span className={`mark ${grade(item.score!)}`}>{item.score}</span></>}
+                      <span className="value">{isLocked(item) ? '' : item.text}</span>
+                      {isLocked(item) ? <span className="unscored">Full report</span> : item.z === undefined ? <span className="unscored">{item.unsure ? 'Point not checked' : item.menOnly ? 'Men only' : 'Not scored'}</span> : <><Range z={item.z} /><span className={`mark ${grade(item.score!)}`}>{item.score}</span></>}
                     </button>
                     {open === item.id && (
                       <div className="more">
                         <p>{item.explain}</p>
+                        {effectOf(item) !== undefined && <p>It {effectOf(item)! >= 0 ? 'adds' : 'costs'} {Math.abs(effectOf(item)!).toFixed(1)} points next to a typical measurement.</p>}
                         {item.z !== undefined && <p><b>{verdict(item.z)}.</b> Average {item.average}, and about two thirds of people are between {item.range}.{item.croatia && <> The average in <a href={CROATIA.url}>{CROATIA.label}</a> is {item.croatia}.</>}</p>}
                         {item.unsure && <p>Check the {nameOf(item.unsure)} to get a score. <button type="button" className="text" onClick={() => onFix(item.view, item.unsure!)}>Check it now</button></p>}
+                        {item.menOnly && <p>The study behind this only measured men, so it is not scored for women.</p>}
                         {!item.source && <p>No study average fits how this is measured from a photo, so it is only shown.</p>}
                         {item.source && <p>Source: <a href={SOURCES[item.source].url}>{SOURCES[item.source].label}</a>{item.derived ? '. The ratio and its spread are worked out from the lengths in the study.' : '.'}</p>}
                         {item.wobble && <p>Repeated readings of this photo differ by about {item.wobble}.</p>}
@@ -202,6 +237,21 @@ export function Result({ rating, measured, photos, asymmetry, skin, reference, o
             )}
             {(tab === 'all' || tab === 'skin') && (
               <div className="skin">
+                {reference === 'male' && (
+                  <section className="hair-read">
+                    <h3>Hair: {hair.stage === null ? 'not scored' : `Norwood ${NORWOOD[hair.stage].stage}, ${NORWOOD[hair.stage].label.toLowerCase()}`}</h3>
+                    <p>{hair.corrected ? 'You chose this stage.' : sample ? 'The hair of the drawing was set by hand.' : `Read from your photos. ${hair.seen.note}`}</p>
+                    {!sample && (
+                      <dl>
+                        {hair.seen.recession !== undefined && <div><dt>Temples compared with the middle</dt><dd>{Math.abs(hair.seen.recession) < 0.015 ? 'Same height' : `${Math.round(Math.abs(hair.seen.recession) * 100)}% ${hair.seen.recession > 0 ? 'further back' : 'lower'}`}</dd></div>}
+                        {hair.seen.top !== undefined && <div><dt>Hair on the top</dt><dd>{Math.round(hair.seen.top * 100)}%</dd></div>}
+                        {hair.seen.back !== undefined && <div><dt>Hair from crown to back</dt><dd>{Math.round(hair.seen.back * 100)}%</dd></div>}
+                      </dl>
+                    )}
+                    {!sample && <details><summary>Not right? Correct it</summary><HairPicker value={hair.stage} onChange={onHair} />{hair.corrected && <button type="button" className="text" onClick={() => onHair(undefined)}>Use what the photos show</button>}</details>}
+                    <p className="small">This is an estimate from two photos, not a diagnosis. The top of the head is only seen from the side.</p>
+                  </section>
+                )}
                 <h3>Skin and symmetry</h3>
                 {skin ? (
                   <dl>
@@ -214,7 +264,7 @@ export function Result({ rating, measured, photos, asymmetry, skin, reference, o
                     <div><dt>Left-right difference</dt><dd>{asymmetry.toFixed(1)}%</dd></div>
                   </dl>
                 ) : <p>Skin is not scored, because the face in the front photo is too small or too blurry. The left-right difference is {asymmetry.toFixed(1)}%.</p>}
-                <p className="small">Only the first line is scored. It compares each spot with the skin right around it, so skin tone does not matter, but light, makeup and camera filters do. A turned head adds to the left-right difference. This is not a medical check.</p>
+                <p className="small">Only Skin with marks is scored. It compares each spot with the skin right around it, so skin tone does not matter, but light, makeup and camera filters do. A turned head adds to the left-right difference. This is not a medical check.</p>
               </div>
             )}
           </div>
@@ -222,13 +272,22 @@ export function Result({ rating, measured, photos, asymmetry, skin, reference, o
       </section>
 
       <section className="save">
-        <h3>Save or share</h3>
+        <h2>Save or share</h2>
+        {accountsOn && !sample && (account.pass
+          ? (
+            <div className="row keep">
+              <label className="pick">Name <input type="text" maxLength={60} value={label} placeholder="Before haircut" onChange={(event) => setLabel(event.target.value)} /></label>
+              <button type="button" className="primary" disabled={saved !== 'no'} onClick={save}>{saved === 'yes' ? 'Saved to my results' : saved === 'busy' ? 'Saving' : 'Save to my results'}</button>
+              <p className="small">Saves the numbers, not the photos.</p>
+            </div>
+          )
+          : <p className="small">With the full report you can also save results and compare them over time.</p>)}
         <fieldset className="segment">
           <legend>On the picture, show</legend>
           {([['photo', 'the photo'], ['eyes', 'the photo with eyes covered'], ['none', 'no photo']] as const).map(([id, label]) => <label key={id}><input type="radio" name="face" checked={face === id} onChange={() => setFace(id)} />{label}</label>)}
         </fieldset>
         <div className="row">
-          <button type="button" className="primary" onClick={savePicture}>Save picture</button>
+          <button type="button" className="secondary" onClick={savePicture}>Save picture</button>
           {canShare && <button type="button" className="secondary" onClick={share}>Share picture</button>}
           <button type="button" className="secondary" onClick={() => window.print()}>Print or save as PDF</button>
           <button type="button" className="secondary" onClick={saveTable}>Save numbers for Excel</button>

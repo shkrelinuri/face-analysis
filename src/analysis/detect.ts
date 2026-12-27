@@ -1,18 +1,20 @@
 import type { FaceLandmarker, FaceLandmarkerResult, ImageSegmenter } from '@mediapipe/tasks-vision'
 import { asymmetry, type Points } from '../face/measure'
 import type { FrontExtras } from '../face/points'
-import { headBox, readProfile, type Profile } from '../face/profile'
+import { readFrontHair, readSideHair, type FrontHair, type SideHair } from '../face/hair'
+import { faceSide, headBox, readProfile, type Facing } from '../face/profile'
 import { readSkin, skinAreas, type SkinStats } from '../face/skin'
 import { FACE_OUTLINE, analyze, headPose, type Analysis, type Point } from './metrics'
 
 /** What the face model returns for one face. */
-export type Detection = { landmarks: Point[]; blendshapes: Record<string, number>; matrix: number[]; readings?: Point[][]; extras?: FrontExtras }
+export type Detection = { landmarks: Point[]; blendshapes: Record<string, number>; matrix: number[]; readings?: Point[][]; extras?: FrontExtras; hair?: FrontHair }
 export type FrontResult = {
   quality: Analysis
   landmarks: Point[]
   /** The same photo read several times, slightly zoomed and turned. Shows how sure each value is. */
   readings: Point[][]
   extras: FrontExtras
+  hair?: FrontHair
   width: number
   height: number
   smiling: boolean
@@ -168,7 +170,7 @@ function readAgain(model: FaceLandmarker, image: HTMLImageElement, landmarks: Po
 }
 
 /** Finds where the hair starts above the brows, and the narrowest part of the neck. */
-async function findExtras(image: HTMLImageElement, landmarks: Point[]): Promise<FrontExtras> {
+async function findExtras(image: HTMLImageElement, landmarks: Point[]): Promise<{ extras: FrontExtras; hair?: FrontHair }> {
   const { naturalWidth: width, naturalHeight: height } = image
   const at = (index: number) => ({ x: landmarks[index].x * width, y: landmarks[index].y * height })
   const [brow, chin, left, right] = [at(9), at(152), at(234), at(454)]
@@ -220,7 +222,7 @@ async function findExtras(image: HTMLImageElement, landmarks: Point[]): Promise<
       extras.neckR = edges[1]
     }
   }
-  return extras
+  return { extras, hair: readFrontHair((x, y) => sample(hair, x, y), brow, chin, mean) }
 }
 
 const pause = () => new Promise((resolve) => window.setTimeout(resolve, 0))
@@ -254,11 +256,12 @@ export async function detectFace(image: HTMLImageElement): Promise<Detection> {
   }))
   await pause()
   // The outline models are a bonus. If they fail, the hairline and neck stay a first guess.
-  const extras = await findExtras(image, landmarks).catch(() => ({}))
+  const { extras, hair } = await findExtras(image, landmarks).catch(() => ({ extras: {}, hair: undefined }))
   return {
     landmarks,
     readings,
     extras,
+    hair,
     blendshapes: Object.fromEntries(found.faceBlendshapes[0].categories.map((item) => [item.categoryName, item.score])),
     matrix: [...found.facialTransformationMatrixes[0].data],
   }
@@ -308,7 +311,7 @@ export async function analyzeFront(url: string, savedPoints?: () => Promise<Dete
   const { naturalWidth: width, naturalHeight: height } = image
 
   // The saved points let the sample run in browsers where the model can't.
-  const { landmarks, blendshapes, matrix, readings = [], extras = {} } = !hasWebGL() && savedPoints ? await savedPoints() : await detectFace(image)
+  const { landmarks, blendshapes, matrix, readings = [], extras = {}, hair } = !hasWebGL() && savedPoints ? await savedPoints() : await detectFace(image)
   const quality = analyze({
     landmarks,
     blendshapes,
@@ -324,6 +327,7 @@ export async function analyzeFront(url: string, savedPoints?: () => Promise<Dete
     landmarks,
     readings,
     extras,
+    hair,
     width,
     height,
     eyesClosed: Math.min(blendshapes.eyeBlinkLeft ?? 0, blendshapes.eyeBlinkRight ?? 0) > 0.5,
@@ -333,10 +337,10 @@ export async function analyzeFront(url: string, savedPoints?: () => Promise<Dete
   }
 }
 
-export type SideResult = { width: number; height: number; points: Points; facing?: Profile['facing'] }
+export type SideResult = { width: number; height: number; points: Points; facing?: Facing; hair?: SideHair; /** The head is not fully sideways. */ turned?: boolean }
 
 /** Places the side points on the outline of the head. Returns no points when the outline can't be read. */
-export async function analyzeSide(url: string): Promise<SideResult> {
+export async function analyzeSide(url: string, known?: Facing): Promise<SideResult> {
   const image = await openImage(url)
   const { naturalWidth: width, naturalHeight: height } = image
   const nothing = { width, height, points: {} }
@@ -348,7 +352,10 @@ export async function analyzeSide(url: string): Promise<SideResult> {
     const { canvas } = drawTo(image, Math.round(width * scale), Math.round(height * scale), [0, 0, width, height])
     const found = model.detect(canvas)
     const matrix = found.facialTransformationMatrixes[0]?.data
-    if (matrix && Math.abs(headPose(found.faceLandmarks[0], matrix, width / height).yaw) < 45) throw new RangeError()
+    // A full side view hides one eye, and then this model finds no face at all.
+    const yaw = matrix && headPose(found.faceLandmarks[0], matrix, width / height).yaw
+    if (yaw !== undefined && Math.abs(yaw) < 40) throw new RangeError()
+    const turned = yaw !== undefined && Math.abs(yaw) < 62
 
     await pause()
     const box = headBox(await segment('person', canvas))
@@ -358,12 +365,18 @@ export async function analyzeSide(url: string): Promise<SideResult> {
     const zoom = 900 / area[3]
     const head = drawTo(image, Math.round(area[2] * zoom), 900, area)
     const mask = await segment('person', head.canvas)
-    const profile = readProfile({ ...mask, image: head.context.getImageData(0, 0, mask.width, mask.height).data })
+    await pause()
+    const hairMask = await segment('hair', head.canvas)
+    const side = known ?? (yaw === undefined ? faceSide(mask, hairMask.data) : yaw > 0 ? 'right' : 'left')
+    const profile = readProfile({ ...mask, image: head.context.getImageData(0, 0, mask.width, mask.height).data }, side)
+    if (!profile && turned) throw new RangeError()
     if (!profile) return nothing
+    const at = (found: typeof mask) => (x: number, y: number) => (x < 0 || y < 0 || x >= found.width || y >= found.height ? 0 : found.data[Math.floor(y) * found.width + Math.floor(x)])
+    const hair = readSideHair(at(hairMask), at(mask), profile.points)
     const points = Object.fromEntries(Object.entries(profile.points).map(([id, point]) => [id, { x: area[0] + point.x / zoom, y: area[1] + point.y / zoom }]))
-    return { width, height, points, facing: profile.facing }
+    return { width, height, points, facing: profile.facing, hair, turned }
   } catch (error) {
-    if (error instanceof RangeError) throw new Error('This face looks toward the camera. Use a photo taken exactly from the side.')
+    if (error instanceof RangeError) throw new Error('The head is turned toward the camera. Use a photo taken exactly from the side, with only one eye showing.')
     return nothing
   }
 }

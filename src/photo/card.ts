@@ -6,7 +6,7 @@ import type { Box } from './photo'
 type Card = { rating: Rating; photo?: { url: string; crop: Box }; hideEyes?: { x: number; y: number; width: number; height: number; angle: number } }
 
 const [INK, DEEP, LINE, SOFT] = ['#f3f5f3', '#0f3039', '#ffb48a', '#a9c0c4']
-const FONT = "'Archivo Variable', Arial, sans-serif"
+const FONT = "'Mona Sans Variable', Arial, sans-serif"
 
 /** Draws the result as a picture for sharing. */
 export async function drawCard({ rating, photo, hideEyes }: Card): Promise<Blob> {

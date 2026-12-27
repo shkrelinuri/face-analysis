@@ -1,4 +1,4 @@
-import type { Point, Points } from './measure.ts'
+import { headFrame, type Point, type Points } from './measure.ts'
 
 // Finds profile points on the outline of a head seen from the side. The face model can't see full side views,
 // but the outline alone holds every point between the forehead and the throat.
@@ -159,18 +159,48 @@ export function headBox(mask: PersonMask): [number, number, number, number] | nu
   return [(widest.left + widest.right) / 2 - size * 0.95, top - size * 0.12, size * 1.9, size * 1.95]
 }
 
-export type Profile = { points: Points; facing: 'left' | 'right' }
+export type Facing = 'left' | 'right'
+
+/** Hair grows on the back of the head, so the face is on the other side. Undefined with too little hair. */
+export function faceSide(person: PersonMask, hair: ArrayLike<number>): Facing | undefined {
+  const { inside, found } = largestArea(person)
+  if (!found) return undefined
+  const { width, height } = person
+  let top = -1
+  let widest = 0
+  const [bare, hairy] = [{ x: 0, count: 0 }, { x: 0, count: 0 }]
+  for (let y = 0; y < height; y += 1) {
+    let [first, last] = [-1, -1]
+    for (let x = 0; x < width; x += 1) if (inside(x, y)) { if (first < 0) first = x; last = x }
+    if (first < 0) continue
+    if (top < 0) top = y
+    // Only down to about the nose. Further down a collar or shoulder could look like bare skin.
+    if (widest && y - top > widest * 0.6) break
+    widest = Math.max(widest, last - first)
+    for (let x = first; x <= last; x += 1) {
+      if (!inside(x, y)) continue
+      const kind = hair[y * width + x] > 0.5 ? hairy : bare
+      kind.x += x
+      kind.count += 1
+    }
+  }
+  if (hairy.count < (bare.count + hairy.count) * 0.1 || !bare.count) return undefined
+  const shift = (hairy.x / hairy.count - bare.x / bare.count) / widest
+  return Math.abs(shift) < 0.05 ? undefined : shift > 0 ? 'left' : 'right'
+}
+
+export type Profile = { points: Points; facing: Facing }
 
 /** Points in mask pixels, or null when the outline does not look like a face from the side. */
-export function readProfile(mask: PersonMask): Profile | null {
-  const right = readFacingRight(mask)
+export function readProfile(mask: PersonMask, known?: Facing): Profile | null {
+  const right = known === 'left' ? null : readFacingRight(mask)
   const mirror = (index: number) => index - 2 * (index % mask.width) + mask.width - 1
   const flipped: PersonMask = {
     ...mask,
     data: Float32Array.from({ length: mask.width * mask.height }, (_, index) => mask.data[mirror(index)]),
     image: mask.image && Uint8ClampedArray.from({ length: mask.width * mask.height * 4 }, (_, index) => mask.image![mirror(index >> 2) * 4 + (index & 3)]),
   }
-  const left = readFacingRight(flipped)
+  const left = known === 'right' ? null : readFacingRight(flipped)
   if (!right && !left) return null
   if (right && (!left || right.quality >= left.quality)) return { points: right.points, facing: 'right' }
   return { points: Object.fromEntries(Object.entries(left!.points).map(([id, point]) => [id, { x: mask.width - 1 - point.x, y: point.y }])), facing: 'left' }
@@ -265,6 +295,22 @@ function readFacingRight(mask: PersonMask): { points: Points; quality: number } 
   const gonion = add(add(tragus, jaw, 0.42), { x: -jaw.y, y: jaw.x }, 0.27)
   const alar = add(tip, { x: back.x / size(back), y: back.y / size(back) }, size(nose) * 0.54)
 
+  // The skull: the outline points furthest up and furthest back once the head is level. Hair is part of the outline.
+  const { forward, up } = headFrame({ tragus, nasion: n, menton: me, noseTip: tip, throat: path[throat] })
+  const outline = smoothPath(full, Math.max(1.5, headWidth * 0.012))
+  const heightOf = (point: Point) => point.x * up.x + point.y * up.y
+  const depthOf = (point: Point) => point.x * forward.x + point.y * forward.y
+  const chinHeight = heightOf(me)
+  const headPart = outline.filter((point) => heightOf(point) > chinHeight)
+  const crown = headPart.reduce((best, point) => (heightOf(point) > heightOf(best) ? point : best))
+  const occiput = headPart.reduce((best, point) => (depthOf(point) < depthOf(best) && heightOf(point) > heightOf(sn) - headWidth * 0.05 ? point : best), crown)
+  const lowEnd = heightOf(occiput) - headWidth * 0.95
+  const behind = outline.filter((point) => depthOf(point) < depthOf(tragus) && heightOf(point) < heightOf(occiput) && heightOf(point) > lowEnd)
+  const nape = behind.reduce((best, point) => (depthOf(point) > depthOf(best) ? point : best), behind[0] ?? occiput)
+  const brow = path[glabella]
+  const rise = heightOf(crown) - heightOf(brow)
+  const foreheadTop = path.slice(0, glabella + 1).reduce((best, point) => (Math.abs(heightOf(point) - heightOf(brow) - rise * 0.42) < Math.abs(heightOf(best) - heightOf(brow) - rise * 0.42) ? point : best), brow)
+
   const quality = noseBaseFind.distance + nasion.distance + depth
   if (nasion.distance < headWidth * 0.012 || noseBaseFind.distance < headWidth * 0.015) return null
   const at = (index: number) => path[index]
@@ -273,7 +319,7 @@ function readFacingRight(mask: PersonMask): { points: Points; quality: number } 
     points: {
       glabella: at(glabella), nasion: n, dorsum: at(dorsum), noseTip: tip, columella: at(columella), noseBase: sn, alar,
       lipUpper: at(lipUpper), stomion: at(noseBase + mouth), lipLower: at(lipLower), chinFold: at(chinFold), pogonion: at(pogonion), menton: me,
-      throat: at(throat), gonion, tragus,
+      throat: at(throat), gonion, tragus, crown, occiput, nape, foreheadTop,
     },
   }
 }

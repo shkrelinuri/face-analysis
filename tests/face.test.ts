@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { DEFINITIONS, GROUPS, SOURCES, angleAt, asymmetry, measure, rate, scoreFor, type Points } from '../src/face/measure.ts'
+import { DEFINITIONS, GROUPS, SOURCES, impacts, angleAt, asymmetry, measure, rate, scoreFor, type Points } from '../src/face/measure.ts'
 import { FRONT_POINTS, SIDE_POINTS, frontPoints } from '../src/face/points.ts'
-import { headBox, readProfile } from '../src/face/profile.ts'
+import { hairStage, readFrontHair, readSideHair } from '../src/face/hair.ts'
+import { faceSide, headBox, readProfile } from '../src/face/profile.ts'
 import { readSkin, skinScore } from '../src/face/skin.ts'
 
 const load = (name: string) => JSON.parse(readFileSync(new URL(`../public/samples/${name}`, import.meta.url), 'utf8'))
@@ -81,8 +82,27 @@ test('missing skin or hair passes its share on instead of counting as zero', () 
 test('a measurement is not scored while one of its points is only a guess', () => {
   const ids = (guessed: string[]) => measure('side', side, 'male', [], guessed).filter((item) => item.score !== undefined).map((item) => item.id)
   const missing = ids([]).filter((id) => !ids(['tragus', 'gonion', 'alar']).includes(id))
-  assert.deepEqual(missing, ['wingDepth', 'jawAngle', 'middleAngle', 'lowerAngle', 'faceDepth'])
+  assert.deepEqual(missing, ['wingDepth', 'jawAngle', 'middleAngle', 'lowerAngle', 'faceDepth', 'skullHeight', 'faceToSkull', 'behindEar', 'aboveBrows', 'headShape'])
   assert.equal(measure('side', side, 'male', [], ['gonion']).find((item) => item.id === 'jawAngle')!.unsure, 'gonion')
+})
+
+test('the skull is measured level, however the photo is tilted', () => {
+  const skull = (points: Points) => measure('side', points, 'male').filter((item) => item.group === 'head').map((item) => item.value)
+  close(skull(change(side, turn(0.3))), skull(side))
+  close(skull(change(side, (x, y) => [900 - x, y])), skull(side))
+  assert.ok(skull(side).every((value) => value > 0))
+})
+
+test('skull values that were only measured in men are not scored for women', () => {
+  const women = measure('side', side, 'female').filter((item) => item.menOnly)
+  assert.deepEqual(women.map((item) => item.id), ['behindEar', 'aboveBrows', 'headShape'])
+  assert.ok(women.every((item) => item.score === undefined))
+})
+
+test('lifts and drops add up to the distance from a typical score', () => {
+  const measured = [...measure('front', front, 'male'), ...measure('side', side, 'male')]
+  const total = impacts(measured).reduce((sum, { points }) => sum + points, 0)
+  assert.ok(Math.abs(82 + total - rate(measured).overall) <= 1)
 })
 
 test('every category counts the same, however many measurements it has', () => {
@@ -122,6 +142,40 @@ test('the outline of a side photo gives the profile points, whichever way it fac
     const [left, top, size, tall] = headBox(mask)!
     assert.ok(left < 130 && top < 145 && left + size > side.noseTip.x && top + tall > side.throat.y)
   }
+})
+
+test('hair tells which way the head looks', () => {
+  for (const mirrored of [false, true]) {
+    const mask = outline(mirrored)
+    // Hair on the back half of the head, away from the face.
+    const hair = Float32Array.from({ length: mask.data.length }, (_, index) => { const x = index % 900; return mask.data[index] && (mirrored ? 899 - x : x) < 400 && index < 900 * 600 ? 1 : 0 })
+    assert.equal(faceSide(mask, hair), mirrored ? 'left' : 'right')
+    assert.equal(faceSide(mask, new Float32Array(mask.data.length)), undefined)
+  }
+})
+
+test('the hairline is read from the front, with and without receding temples', () => {
+  const [brow, chin] = [{ x: 500, y: 500 }, { x: 500, y: 900 }]
+  // Hair starts at a height above the brows that can be different at the temples.
+  const head = (middle: number, temple: number) => (x: number, y: number) => (500 - y > 400 * (Math.abs(x - 500) > 70 ? temple : middle) && y > 100 ? 1 : 0)
+  const stage = (middle: number, temple: number, sideHair = { top: 1, back: 1 }) => hairStage(readFrontHair(head(middle, temple), brow, chin, 400), sideHair).stage
+  assert.equal(stage(0.4, 0.4), 0)
+  assert.equal(stage(0.4, 0.49), 1)
+  assert.equal(stage(0.4, 0.58), 2)
+  assert.equal(stage(0.05, 0.05), null, 'a fringe hides the hairline')
+  assert.equal(stage(0.4, 0.4, { top: 0.4, back: 0.9 }), 4)
+  assert.equal(stage(0.4, 0.4, { top: 0, back: 0 }), 0, 'a clear hairline wins over a misread side photo')
+  assert.equal(hairStage({ center: null, temples: null }, { top: 0, back: 0 }).stage, 6)
+  assert.equal(hairStage(undefined, undefined).stage, null)
+})
+
+test('hair on top and back is read along the skull', () => {
+  const inside = (x: number, y: number) => { const { data, width } = outlineRight; return data[Math.round(y) * width + Math.round(x)] ?? 0 }
+  const outlineRight = outline(false)
+  assert.deepEqual(readSideHair(() => 1, inside, side), { top: 1, back: 1 })
+  assert.deepEqual(readSideHair(() => 0, inside, side), { top: 0, back: 0 })
+  const sidesOnly = readSideHair((x) => (x < 300 ? 1 : 0), inside, side)
+  assert.ok(sidesOnly.top === 0 && sidesOnly.back > 0.5)
 })
 
 test('an empty photo gives no profile', () => {

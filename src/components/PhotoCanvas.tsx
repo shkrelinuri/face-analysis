@@ -10,7 +10,6 @@ type Props = {
   locked: boolean
   onFile: (file: File) => void
   onCamera: () => void
-  onEdit: () => void
 }
 
 const TITLE = { front: 'Front photo', side: 'Side photo' }
@@ -40,7 +39,7 @@ function Drawing({ view }: { view: View }) {
   )
 }
 
-export function PhotoCanvas({ view, photo, busy, locked, onFile, onCamera, onEdit }: Props) {
+export function PhotoCanvas({ view, photo, busy, locked, onFile, onCamera }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   const name = TITLE[view]
@@ -73,15 +72,14 @@ export function PhotoCanvas({ view, photo, busy, locked, onFile, onCamera, onEdi
           if (file) onFile(file)
         }} />
         {busy ? <p className="reading-now" role="status">Finding the points</p> : (
-          <button type="button" className="fill" disabled={locked} onClick={() => (photo ? onEdit() : input.current?.click())} aria-label={photo ? `Check the points on the ${name.toLowerCase()}` : `Add the ${name.toLowerCase()}`}>
+          <button type="button" className="fill" disabled={locked} onClick={() => input.current?.click()} aria-label={photo ? `Change the ${name.toLowerCase()}` : `Add the ${name.toLowerCase()}`}>
             {photo
-              ? <span className="fill-label">Check the points</span>
+              ? <span className="fill-label">{name} added. Tap to change it</span>
               : <><svg className="plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16" /></svg><span className="fill-label"><b>Add {name.toLowerCase()}</b><small>{over ? 'Let go to add it' : HOW[view]}</small></span></>}
           </button>
         )}
       </div>
       <div className="slot-tools">
-        {photo && <button type="button" className="text" disabled={locked} onClick={() => input.current?.click()}>Change photo</button>}
         <button type="button" className="text" disabled={locked} onClick={onCamera}>Use camera</button>
       </div>
     </div>

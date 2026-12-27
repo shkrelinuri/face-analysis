@@ -1,6 +1,6 @@
 # FaceScore
 
-Measures a face from a front and a side photo, takes 65 measurements, compares them with published studies, and gives a harmony score and an overall score. Everything runs in the browser, so photos are never uploaded.
+Measures a face from a front and a side photo, takes 74 measurements of the face and skull, compares them with published studies, and gives a harmony score and an overall score. Everything runs in the browser, so photos are never uploaded.
 
 **[Try it in your browser](https://shkrelinuri.github.io/facescore/)** (sample result included)
 
@@ -16,21 +16,26 @@ Measures a face from a front and a side photo, takes 65 measurements, compares t
 | Mouth | 13 | 9 | width, fullness, lip projection, E-line |
 | Jaw and chin | 16 | 9 | jaw width, gonial angle, chin projection, neck width |
 | Profile | 6 | 5 | convexity, face depth, midface height |
+| Head and skull | 9 | 6 | skull height to length, face compared with skull, skull behind the ear |
 
-Twenty are shown but not scored, because I found no average that fits how they are measured from a photo. It also reads skin marks, dark and red spots, under-eye darkness and left-right difference, and takes the Norwood hair stage the person picks.
+Twenty-three are shown but not scored, because I found no average that fits how they are measured from a photo. Three skull values are only scored for men, because that survey had no women. It also reads skin marks, dark and red spots, under-eye darkness, left-right difference, and an estimated Norwood hair stage from both photos.
 
 ## How it works
 
-1. **Photos:** click a canvas, drop, paste, or use the camera.
-2. **Front:** [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) reads the face five more times, slightly zoomed and turned, and the readings are averaged. A hair model finds the hairline and a person model finds the neck.
-3. **Side:** face models fail at a full side view, so `src/face/profile.ts` traces the outline of the head and finds the nose, lips, chin and throat on it. The ear, jaw corner and nose wing are not on the outline. They start as a guess and are only scored once the person has checked them.
-4. **Score:** each value is turned into standard deviations from the average for men or women. The average scores 100, one deviation 78, two 37.
-5. **Overall:** harmony is the mean of the six categories. It counts 70%, skin 20%, hair 10%. If skin or hair can't be scored, its share goes to the rest.
+1. **Photos:** both the front and the side photo come first. Click a canvas, drop, paste, or use the camera.
+2. **Front points:** [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) reads the face five more times, slightly zoomed and turned, and the readings are averaged. A hair model finds the hairline and a person model finds the neck.
+3. **Side points:** face models fail at a full side view, so `src/face/profile.ts` traces the outline of the head and finds the nose, lips, chin, throat, crown and back of the head on it. The hair tells which way the head looks.
+4. **Check:** every point can be dragged, with a magnifier. Points the models only guess, such as the ear and the skull under the hair, are scored only once the person has confirmed them.
+5. **Score:** each value is turned into standard deviations from the average for men or women. The average scores 100, one deviation 78, two 37. The skull is measured as if the head were level, even in a tilted photo.
+6. **Hair:** `src/face/hair.ts` compares the hairline at the temples and in the middle, and checks for hair along the top and back of the skull. The person can correct it.
+7. **Report:** harmony is the mean of the seven categories. It counts 70%, skin 20%, hair 10%. The report lists what lifts and what lowers the score, in points.
 
-Every point can be dragged, with a magnifier. The result can be saved as a picture (with the eyes covered or no photo), a PDF or a table.
+The result can be saved as a picture (with the eyes covered or no photo), a PDF or a table.
 
 ## Where the averages come from
 
+- [US Army survey of 6,066 adults](https://ph.health.mil/topics/workplacehealth/ergo/Pages/Anthropometric-Database.aspx) (ANSUR II, ages 18 to 58): skull and face ratios, worked out person by person
+- [US Air Force survey of 2,420 men](https://github.com/hfelabs-boop/AnthropometricRepo) (1967): positions of ear, brow, chin and crown from the side
 - [US government survey of 3,997 workers](https://nap.nationalacademies.org/resource/11815/Anthrotech_report.pdf) (NIOSH): face, jaw, nose and mouth widths and heights
 - [3D photos of 369 adults](https://kups.ub.uni-koeln.de/74922/) (University of Cologne): eyes and brows
 - [Photos of 240 Iranian students](https://pmc.ncbi.nlm.nih.gov/articles/PMC4598381/): facial thirds and most profile values
@@ -46,6 +51,8 @@ Some studies give lengths but no ratio. Those ratios and their spread are estima
 - The score shows how close a face is to average. It can't say how attractive someone is.
 - Most samples are small, and averages differ between populations.
 - The studies used calipers, 3D cameras or X-rays, so a value from a photo is not exactly the same thing.
+- Hair adds to the skull, so thick hair makes it look bigger. The skull points should sit where the bone is.
+- The hair stage is an estimate. A shaved head looks the same as a bald one, and a fringe hides the hairline.
 - The weights, and the skin and hair scales, were chosen for this app.
 - Close selfies distort a face. Photos from about 2 meters work best.
 - The front photo needs WebGL. Without it, only the sample works. If the side outline can't be read, the points are placed by hand.
@@ -69,6 +76,14 @@ Open http://localhost:5173. No keys or accounts are needed.
 npm test        # measurement and scoring tests
 npm run build   # static site in dist/
 ```
+
+## Optional: accounts and payments
+
+Off by default. With the settings from `docs/accounts.md`, people can sign in with Google, pay once for the full report, and save results. Only numbers are saved, never photos or points.
+
+- `supabase/migrations`: tables with row level security, tested in `tests/database`
+- `supabase/functions`: opens the payment page, and confirms payments from signed messages
+- The report is locked in the browser only, since all measuring happens there. Saving results is protected by the database.
 
 ## Optional: written feedback
 

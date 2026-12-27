@@ -1,0 +1,9 @@
+# The functions check the caller themselves: the user session, or the signature from Polar.
+[functions.checkout]
+verify_jwt = false
+
+[functions.polar-webhook]
+verify_jwt = false
+
+[functions.delete-account]
+verify_jwt = false

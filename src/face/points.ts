@@ -60,6 +60,8 @@ export function frontPoints(landmarks: Point[], width: number, height: number, e
 }
 
 export const SIDE_POINTS: PointInfo[] = [
+  { id: 'crown', label: 'Crown', help: 'The highest point of the skull. With thick hair, go inward to where the skull is' },
+  { id: 'foreheadTop', label: 'Upper forehead', help: 'On the outline, just below the hairline' },
   { id: 'glabella', label: 'Forehead', help: 'The most forward point between the brows' },
   { id: 'nasion', label: 'Nose bridge', help: 'The deepest point of the bridge, near the eye' },
   { id: 'dorsum', label: 'Middle of the bridge', help: 'On the outline, halfway between nose bridge and nose tip' },
@@ -76,4 +78,6 @@ export const SIDE_POINTS: PointInfo[] = [
   { id: 'throat', label: 'Throat corner', help: 'Where the underside of the chin turns into the neck' },
   { id: 'gonion', label: 'Jaw corner', help: 'The corner of the jaw below the ear' },
   { id: 'tragus', label: 'Ear', help: 'The small bump in front of the ear canal' },
+  { id: 'occiput', label: 'Back of the head', help: 'The point furthest back. With thick hair, go inward to where the skull is' },
+  { id: 'nape', label: 'Nape', help: 'The deepest point between the back of the head and the neck' },
 ]

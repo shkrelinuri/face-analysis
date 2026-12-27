@@ -5,7 +5,7 @@ export type Points = Record<string, Point>
 export type Reference = 'male' | 'female'
 export type View = 'front' | 'side'
 export type Norm = { mean: number; sd: number }
-export type Group = 'proportions' | 'eyes' | 'nose' | 'mouth' | 'jaw' | 'profile'
+export type Group = 'proportions' | 'eyes' | 'nose' | 'mouth' | 'jaw' | 'profile' | 'head'
 export type SourceId = keyof typeof SOURCES
 
 export const GROUPS: { id: Group; label: string }[] = [
@@ -15,9 +15,12 @@ export const GROUPS: { id: Group; label: string }[] = [
   { id: 'mouth', label: 'Mouth' },
   { id: 'jaw', label: 'Jaw and chin' },
   { id: 'profile', label: 'Profile' },
+  { id: 'head', label: 'Head and skull' },
 ]
 
 export const SOURCES = {
+  army: { label: 'US Army survey of 6,066 adults, measured one by one (ANSUR II)', short: 'US Army, 6,066 people', url: 'https://ph.health.mil/topics/workplacehealth/ergo/Pages/Anthropometric-Database.aspx' },
+  airforce: { label: 'US Air Force survey of 2,420 men, side-view head positions', short: 'US Air Force, 2,420 men', url: 'https://github.com/hfelabs-boop/AnthropometricRepo' },
   niosh: { label: 'US government survey of 3,997 workers (NIOSH)', short: 'NIOSH, 3,997 people', url: 'https://nap.nationalacademies.org/resource/11815/Anthrotech_report.pdf' },
   cologne: { label: '369 adults, 3D photos, University of Cologne', short: 'Cologne, 369 people', url: 'https://kups.ub.uni-koeln.de/74922/' },
   shiraz: { label: '240 Iranian students aged 16 to 18, photos', short: 'Shiraz, 240 people', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4598381/' },
@@ -36,7 +39,8 @@ export type Definition = {
   label: string
   explain: string
   unit: '°' | '%' | '×'
-  norm?: Record<Reference, Norm>
+  /** A study that only measured men has no entry for women. */
+  norm?: Partial<Record<Reference, Norm>>
   source?: SourceId
   /** True when the study gives lengths, and the ratio and its spread were worked out from them. */
   derived?: boolean
@@ -92,6 +96,22 @@ function ahead(points: Points, id: string, from: string, to: string) {
   return (-cross / distance(a, b)) * Math.sign(points.noseTip.x - points.throat.x)
 }
 
+// In the Air Force survey, with the head level, the line from ear to nose bridge rises 15.4 degrees
+// and the chin sits 1.5 degrees in front of the nose bridge. Both together level a tilted photo.
+const EAR_TO_BRIDGE = (15.4 * Math.PI) / 180
+const BRIDGE_TO_CHIN = (1.5 * Math.PI) / 180
+
+/** Which way is forward and which way is up for a head that would be held level. */
+export function headFrame({ tragus, nasion, menton, noseTip, throat }: Points): { forward: Point; up: Point } {
+  const side = Math.sign(noseTip.x - throat.x) || 1
+  const rise = Math.atan2(tragus.y - nasion.y, (nasion.x - tragus.x) * side) - EAR_TO_BRIDGE
+  const lean = Math.atan2((nasion.x - menton.x) * side, menton.y - nasion.y) + BRIDGE_TO_CHIN
+  const tilt = (rise - lean) / 2
+  return { forward: { x: Math.cos(tilt) * side, y: -Math.sin(tilt) }, up: { x: -Math.sin(tilt) * side, y: -Math.cos(tilt) } }
+}
+const forwardBy = (points: Points, from: string, to: string) => { const { forward } = headFrame(points); return (points[to].x - points[from].x) * forward.x + (points[to].y - points[from].y) * forward.y }
+const upBy = (points: Points, from: string, to: string) => { const { up } = headFrame(points); return (points[to].x - points[from].x) * up.x + (points[to].y - points[from].y) * up.y }
+
 /** Difference in height between two points, positive when the first is higher. */
 const raised = (points: Points, id: string, other: string) => height(points, id, other)
 const middle = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
@@ -145,7 +165,7 @@ export const DEFINITIONS: Definition[] = [
   { id: 'upperThird', view: 'front', group: 'proportions', label: 'Upper third', explain: 'Hairline to brows, as a share of the whole face.', unit: '%', norm: norm([25.5, 2.2], [28.8, 2.5]), source: 'shiraz', derived: true, value: (p) => third(p, 'hairline', 'glabella'), lines: [['hairline', 'glabella']] },
   { id: 'middleThird', view: 'front', group: 'proportions', label: 'Middle third', explain: 'Brows to the base of the nose, as a share of the whole face.', unit: '%', norm: norm([37.4, 2.4], [35.6, 2]), source: 'shiraz', derived: true, value: (p) => third(p, 'glabella', 'noseBase'), lines: [['glabella', 'noseBase']] },
   { id: 'lowerThird', view: 'front', group: 'proportions', label: 'Lower third', explain: 'Base of the nose to the chin, as a share of the whole face.', unit: '%', norm: norm([37.1, 2.7], [35.6, 2]), source: 'shiraz', derived: true, value: (p) => third(p, 'noseBase', 'chin'), lines: [['noseBase', 'chin']] },
-  { id: 'faceRatio', view: 'front', group: 'proportions', label: 'Face height to width', explain: 'Nose bridge to chin, divided by the width of the face.', unit: '×', norm: pair(NIOSH.height, NIOSH.face), source: 'niosh', derived: true, value: (p) => height(p, 'nasion', 'chin') / faceWidth(p), lines: [['nasion', 'chin'], ['faceL', 'faceR']] },
+  { id: 'faceRatio', view: 'front', group: 'proportions', label: 'Face height to width', explain: 'Nose bridge to chin, divided by the width of the face.', unit: '×', norm: norm([0.861, 0.054], [0.847, 0.051]), source: 'army', value: (p) => height(p, 'nasion', 'chin') / faceWidth(p), lines: [['nasion', 'chin'], ['faceL', 'faceR']] },
   { id: 'lowerShare', view: 'front', group: 'proportions', label: 'Lower face share', explain: 'Nose base to chin, as a share of nose bridge to chin.', unit: '%', norm: norm([55.72, 2.83], [56.9, 2.1]), source: 'shiraz', value: (p) => (height(p, 'noseBase', 'chin') / height(p, 'nasion', 'chin')) * 100, lines: [['noseBase', 'chin'], ['nasion', 'noseBase']] },
   { id: 'foreheadWidth', view: 'front', group: 'proportions', label: 'Forehead width', explain: 'Width beside the brows, as a share of the width of the face.', unit: '%', value: (p) => (distance(p.templeL, p.templeR) / faceWidth(p)) * 100, lines: [['templeL', 'templeR'], ['faceL', 'faceR']] },
   { id: 'eyesInFace', view: 'front', group: 'proportions', label: 'Eye line in the face', explain: 'Outer eye corners, as a share of the width of the face.', unit: '%', norm: share([[90.4, 4.68], [134.97, 5.44]], [[86.58, 3.2], [128.22, 6.37]], 100), source: 'granada', derived: true, value: (p) => (distance(p.eyeOuterL, p.eyeOuterR) / faceWidth(p)) * 100, lines: [['eyeOuterL', 'eyeOuterR'], ['faceL', 'faceR']] },
@@ -158,7 +178,7 @@ export const DEFINITIONS: Definition[] = [
   { id: 'eyeTilt', view: 'front', group: 'eyes', label: 'Eye tilt', explain: 'How much higher the outer eye corners are than the inner ones (canthal tilt).', unit: '°', norm: norm([5.05, 2.47], [6.1, 2.85]), source: 'manipal', value: eyeTilt, lines: eyeLines },
   { id: 'innerCorner', view: 'front', group: 'eyes', label: 'Inner eye corner', explain: 'Angle of the lids at the inner corner.', unit: '°', value: (p) => both((s) => angleAt(p[`lidTop${s}`], p[`eyeInner${s}`], p[`lidLow${s}`])), lines: [['eyeInnerL', 'lidTopL'], ['eyeInnerL', 'lidLowL'], ['eyeInnerR', 'lidTopR'], ['eyeInnerR', 'lidLowR']] },
   { id: 'outerCorner', view: 'front', group: 'eyes', label: 'Outer eye corner', explain: 'Angle of the lids at the outer corner.', unit: '°', value: (p) => both((s) => angleAt(p[`lidTop${s}`], p[`eyeOuter${s}`], p[`lidLow${s}`])), lines: [['eyeOuterL', 'lidTopL'], ['eyeOuterL', 'lidLowL'], ['eyeOuterR', 'lidTopR'], ['eyeOuterR', 'lidLowR']] },
-  { id: 'pupils', view: 'front', group: 'eyes', label: 'Pupil distance', explain: 'Distance between the pupils, as a share of the width of the face.', unit: '%', norm: pair(NIOSH.pupils, NIOSH.face, 100), source: 'niosh', derived: true, value: (p) => (distance(p.pupilL, p.pupilR) / faceWidth(p)) * 100, lines: [['pupilL', 'pupilR'], ['faceL', 'faceR']] },
+  { id: 'pupils', view: 'front', group: 'eyes', label: 'Pupil distance', explain: 'Distance between the pupils, as a share of the width of the face.', unit: '%', norm: norm([44.9, 2.3], [46.2, 2.5]), source: 'army', value: (p) => (distance(p.pupilL, p.pupilR) / faceWidth(p)) * 100, lines: [['pupilL', 'pupilR'], ['faceL', 'faceR']] },
   { id: 'browHeight', view: 'front', group: 'eyes', label: 'Brow height', explain: 'Upper lid to the middle of the brow, as a share of the eye width.', unit: '%', norm: pair(COLOGNE.brow, COLOGNE.eye, 100), source: 'cologne', derived: true, value: (p) => both((s) => distance(p[`lidTop${s}`], middle(p[`browTop${s}`], p[`browLow${s}`])) / distance(p[`eyeInner${s}`], p[`eyeOuter${s}`])) * 100, lines: [['lidTopL', 'browLowL'], ['lidTopR', 'browLowR']] },
   { id: 'browThickness', view: 'front', group: 'eyes', label: 'Brow thickness', explain: 'Height of the brow above the pupil, as a share of the eye width.', unit: '%', value: (p) => both((s) => distance(p[`browTop${s}`], p[`browLow${s}`]) / distance(p[`eyeInner${s}`], p[`eyeOuter${s}`])) * 100, lines: [['browTopL', 'browLowL'], ['browTopR', 'browLowR']] },
   { id: 'browTilt', view: 'front', group: 'eyes', label: 'Brow tilt', explain: 'How much the brow rises from the inner end to its peak.', unit: '°', value: (p) => { const eyes = Math.atan2(p.eyeOuterR.y - p.eyeOuterL.y, p.eyeOuterR.x - p.eyeOuterL.x); const rise = (from: Point, to: Point) => Math.atan2(from.y - to.y, Math.abs(to.x - from.x)); return degrees((rise(p.browInL, p.browPeakL) - eyes + rise(p.browInR, p.browPeakR) + eyes) / 2) }, lines: [['browInL', 'browPeakL'], ['browInR', 'browPeakR']] },
@@ -223,6 +243,17 @@ export const DEFINITIONS: Definition[] = [
   { id: 'lowerAngle', view: 'side', group: 'profile', label: 'Lower face height', explain: 'Nose base to chin, seen from the ear.', unit: '°', norm: norm([37.44, 2.61], [35.3, 2.6]), source: 'shiraz', value: (p) => angleAt(p.noseBase, p.tragus, p.menton), lines: [['tragus', 'noseBase'], ['tragus', 'menton']] },
   { id: 'faceDepth', view: 'side', group: 'profile', label: 'Face depth', explain: 'Ear to nose base, as a share of nose bridge to chin.', unit: '%', norm: pair(SHIRAZ.depth, SHIRAZ.height, 100), source: 'shiraz', derived: true, value: (p) => (distance(p.tragus, p.noseBase) / distance(p.nasion, p.menton)) * 100, lines: [['tragus', 'noseBase'], ['nasion', 'menton']] },
   { id: 'nasomental', view: 'side', group: 'profile', label: 'Nose to chin angle', explain: 'Nose bridge, nose tip and chin (nasomental angle).', unit: '°', value: (p) => angleAt(p.nasion, p.noseTip, p.pogonion), lines: [['nasion', 'noseTip'], ['noseTip', 'pogonion']] },
+
+  // Side: skull, and the skull compared with the face
+  { id: 'faceToHead', view: 'side', group: 'head', label: 'Face height to head length', explain: 'Nose bridge to chin, as a share of the head from brow to back.', unit: '%', norm: norm([61.5, 3.4], [59.6, 3.4]), source: 'army', value: (p) => (distance(p.nasion, p.menton) / distance(p.glabella, p.occiput)) * 100, lines: [['nasion', 'menton'], ['glabella', 'occiput']] },
+  { id: 'skullHeight', view: 'side', group: 'head', label: 'Skull height to length', explain: 'Ear to crown, as a share of the head from brow to back.', unit: '%', norm: norm([65.8, 3.3], [66.7, 3.7]), source: 'army', value: (p) => (upBy(p, 'tragus', 'crown') / distance(p.glabella, p.occiput)) * 100, lines: [['tragus', 'crown'], ['glabella', 'occiput']] },
+  { id: 'faceToSkull', view: 'side', group: 'head', label: 'Face height to skull height', explain: 'Nose bridge to chin, as a share of ear to crown.', unit: '%', norm: norm([93.7, 6.1], [89.6, 6.1]), source: 'army', value: (p) => (distance(p.nasion, p.menton) / upBy(p, 'tragus', 'crown')) * 100, lines: [['nasion', 'menton'], ['tragus', 'crown']] },
+  { id: 'behindEar', view: 'side', group: 'head', label: 'Skull behind the ear', explain: 'Ear to the back of the head, as a share of the head from brow to back.', unit: '%', norm: { male: { mean: 50.8, sd: 2.6 } }, source: 'airforce', value: (p) => (forwardBy(p, 'occiput', 'tragus') / forwardBy(p, 'occiput', 'glabella')) * 100, lines: [['occiput', 'tragus'], ['tragus', 'glabella']] },
+  { id: 'aboveBrows', view: 'side', group: 'head', label: 'Skull above the brows', explain: 'Brow to crown, as a share of the whole head from chin to crown.', unit: '%', norm: { male: { mean: 40.7, sd: 3.1 } }, source: 'airforce', value: (p) => (upBy(p, 'glabella', 'crown') / upBy(p, 'menton', 'crown')) * 100, lines: [['glabella', 'crown'], ['menton', 'crown']] },
+  { id: 'headShape', view: 'side', group: 'head', label: 'Head height to length', explain: 'Chin to crown, divided by brow to back of the head.', unit: '×', norm: { male: { mean: 1.12, sd: 0.052 } }, source: 'airforce', value: (p) => upBy(p, 'menton', 'crown') / forwardBy(p, 'occiput', 'glabella'), lines: [['menton', 'crown'], ['glabella', 'occiput']] },
+  { id: 'foreheadSlope', view: 'side', group: 'head', label: 'Forehead slope', explain: 'How far the forehead leans back from upright. 0° is a vertical forehead.', unit: '°', value: (p) => degrees(Math.atan2(forwardBy(p, 'foreheadTop', 'glabella'), upBy(p, 'glabella', 'foreheadTop'))), lines: [['glabella', 'foreheadTop']] },
+  { id: 'backCurve', view: 'side', group: 'head', label: 'Back of the head curve', explain: 'How far the back of the head stands out from the line between crown and nape, as a share of the head length. A small value is a flat back.', unit: '%', value: (p) => { const [a, b, o] = [p.crown, p.nape, p.occiput]; return (Math.abs((b.x - a.x) * (o.y - a.y) - (b.y - a.y) * (o.x - a.x)) / distance(a, b) / distance(p.glabella, o)) * 100 }, lines: [['crown', 'nape'], ['crown', 'occiput'], ['occiput', 'nape']] },
+  { id: 'neckDepth', view: 'side', group: 'head', label: 'Neck depth', explain: 'Throat to nape, as a share of the head from brow to back.', unit: '%', value: (p) => (distance(p.throat, p.nape) / distance(p.glabella, p.occiput)) * 100, lines: [['throat', 'nape'], ['glabella', 'occiput']] },
 ]
 
 export type Measured = Pick<Definition, 'id' | 'view' | 'group' | 'label' | 'explain' | 'unit' | 'derived' | 'source' | 'lines'> & {
@@ -235,6 +266,8 @@ export type Measured = Pick<Definition, 'id' | 'view' | 'group' | 'label' | 'exp
   score?: number
   /** The unchecked point that keeps this from being scored. */
   unsure?: string
+  /** Set when the study behind it only measured the other sex. */
+  menOnly?: boolean
   /** How much the value moves between readings of the same photo. */
   wobble?: string
 }
@@ -258,9 +291,10 @@ export function measure(view: View, points: Points, reference: Reference, readin
     const others = readings.map(value)
     const spread = others.length > 1 ? Math.sqrt(others.reduce((sum, other) => sum + (other - result) ** 2, 0) / others.length) : undefined
     const base = { id, view, group, label, explain, unit, value: result, text: format(result, unit), derived, source, lines, wobble: spread === undefined ? undefined : format(spread, unit) }
-    if (!norms) return base
-    if (unsure) return { ...base, unsure, average: format(norms[reference].mean, unit) }
-    const { mean, sd } = norms[reference]
+    const own = norms?.[reference]
+    if (!own) return norms ? { ...base, menOnly: true } : base
+    if (unsure) return { ...base, unsure, average: format(own.mean, unit) }
+    const { mean, sd } = own
     const z = (result - mean) / sd
     return { ...base, average: format(mean, unit), range: `${format(mean - sd, unit)} to ${format(mean + sd, unit)}`, croatia: croatia && format(croatia[reference], unit), z, score: scoreFor(z) }
   })
@@ -308,4 +342,16 @@ export function rate(measured: Measured[], skin?: number, hair?: number): Rating
   const overall = used.reduce((sum, [value, weight]) => sum + value * weight, 0) / used.reduce((sum, [, weight]) => sum + weight, 0)
   const round = (value?: number) => (value === undefined ? undefined : Math.round(value))
   return { overall: Math.round(overall), harmony: Math.round(harmony), groups, skin: round(skin), hair: round(hair) }
+}
+
+/** What a typical measurement scores. Used to tell what lifts a score and what lowers it. */
+export const TYPICAL = 82
+export type Impact = { item: Measured; points: number }
+
+/** How many points of the overall score each measurement adds or costs, next to a typical one. */
+export function impacts(measured: Measured[], skin?: number, hair?: number): Impact[] {
+  const [parts, used] = [70 + (skin === undefined ? 0 : 20) + (hair === undefined ? 0 : 10), measured.filter((item) => item.score !== undefined)]
+  const groups = new Set(used.map((item) => item.group)).size
+  return used.map((item) => ({ item, points: ((item.score! - TYPICAL) / used.filter((other) => other.group === item.group).length / groups) * (70 / parts) }))
+    .sort((a, b) => b.points - a.points)
 }

@@ -6,7 +6,7 @@ export const radarPoint = (index: number, share: number, radius: number): [numbe
 }
 const ring = (share: number) => GROUPS.map((_, index) => radarPoint(index, share, 100).join(',')).join(' ')
 
-/** The six category scores as one shape. The dashed ring is where a typical face lands. */
+/** The category scores as one shape. The dashed ring is where a typical face lands. */
 export function Radar({ groups, chosen, onChoose }: { groups: Partial<Record<Group, number>>; chosen?: Group; onChoose: (group: Group) => void }) {
   return (
     <svg className="radar" viewBox="-204 -138 408 276" role="group" aria-label="Harmony by category">
@@ -15,8 +15,8 @@ export function Radar({ groups, chosen, onChoose }: { groups: Partial<Record<Gro
       <polygon className="typical" points={ring(0.82)} />
       <polygon className="shape" points={GROUPS.map(({ id }, index) => radarPoint(index, (groups[id] ?? 0) / 100, 100).join(',')).join(' ')} />
       {GROUPS.map(({ id, label }, index) => {
-        const [x, y] = radarPoint(index, index % 3 ? 1.08 : 1.17, 100)
-        const anchor = index % 3 === 0 ? 'middle' : x > 0 ? 'start' : 'end'
+        const [x, y] = radarPoint(index, index ? 1.1 : 1.17, 100)
+        const anchor = Math.abs(x) < 12 ? 'middle' : x > 0 ? 'start' : 'end'
         const [dx, dy] = radarPoint(index, (groups[id] ?? 0) / 100, 100)
         return (
           <g key={id} role="button" tabIndex={0} aria-pressed={chosen === id} className="axis" onClick={() => onChoose(id)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onChoose(id) } }}>
