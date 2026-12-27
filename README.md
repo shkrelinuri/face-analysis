@@ -1,35 +1,65 @@
 # FaceScore
 
-FaceScore is a web-first portrait-analysis app built with React, Vite, and Capacitor. Users can create an account, upload front and profile photos, consent to processing, and request a brief AI-generated report. Scores are subjective model opinions, not objective measures of attractiveness or personal worth.
+Checks a portrait photo before you post it. It measures the light, sharpness, framing and head position, tells you what to fix, and picks the best of up to six photos. Everything runs in the browser, so photos are never uploaded.
 
-![FaceScore homepage](docs/home.webp)
+**[Try it in your browser](https://shkrelinuri.github.io/facescore/)** (sample photos included)
 
-![Photo upload and consent](docs/upload.webp)
+![A photo with uneven light and its result](docs/report.webp)
+
+## How it works
+
+1. [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) finds 478 points on the face, using WebAssembly in the page.
+2. `src/analysis/metrics.ts` turns those points and the pixels between them into six checks.
+3. The checks are weighted into one score. The weakest check also pulls the total down.
+
+| Check | What it measures | Weight |
+| --- | --- | --- |
+| Light | Difference between the two sides of the face, lost shadows and highlights | 25% |
+| Sharpness | How much the edges change when the photo is blurred again | 25% |
+| Framing | Size and position of the face, space above the head | 15% |
+| Head position | Tilt, turn and chin height | 15% |
+| Eyes | Open, and looking at the camera | 15% |
+| Detail | Width of the face in pixels | 5% |
+
+The score is about the photo, not about how someone looks. A test checks that light and dark skin get the same light score.
+
+## Privacy
+
+The model and its files are served from the app itself. A content security policy blocks the page from contacting any other site. MediaPipe is pinned to 0.10.21, because newer releases send usage data to Google.
 
 ## Run locally
 
+Needs Node.js 22.18 or newer.
+
 ```sh
 npm install
-npm run dev
+npm run dev:web
 ```
 
-Copy `.env.example` to `.env` and configure the values below. The Vite app runs at `http://localhost:5173`; the analysis API runs at `http://localhost:8787`.
+Open http://localhost:5173. No keys or accounts are needed.
 
-## Provider setup
+```sh
+npm test        # scoring tests
+npm run build   # static site in dist/
+```
 
-- Create a Supabase project. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from the project API settings. Legacy anon keys are also supported. Enable email/password auth and configure allowed redirect URLs for the local site and deployed site.
-- Set `OPENAI_API_KEY` on the server only. The default `OPENAI_MODEL` is `gpt-4o-mini`; confirm vision and structured-output access in the OpenAI project before launch. The key is never sent to the browser.
-- Set `CORS_ORIGIN` to the deployed website origin(s). For a native app build, set `VITE_API_URL` to the deployed API origin before building and syncing Capacitor.
-- Auth and analysis controls report missing configuration when provider settings are absent. The server requires a valid Supabase session, 18+ confirmation, explicit photo-processing consent, both images, and limits uploads to 8 MB each.
+## Optional: written feedback
 
-Photos are held in memory by the API during analysis and are not written to app storage. They are sent to the configured AI provider; review that provider's current retention terms and disclose them to users. Set rate limits and costs for the provider account before inviting users.
+With Supabase and OpenAI set up, signed-in users can also ask for written feedback on a photo. This is the only part that uploads anything, and it asks for consent first.
 
-## Mobile packaging
+1. Copy `.env.example` to `.env` and fill it in. `OPENAI_API_KEY` stays on the server.
+2. Turn on email login in Supabase and add your site to the redirect URLs.
+3. Run `npm run dev` to start the site and the API together.
 
-The Android project is included. Run `npm run mobile:sync` after web changes. Android builds require Android Studio and the Android SDK. Add/build the iOS project on macOS with Xcode. Store publication requires developer accounts, privacy disclosures, signing, and review approval.
+The API checks the session, accepts one image up to 8 MB, limits requests, and keeps photos in memory only.
 
-## Before launch
+## Android
 
-- Independently evaluate model quality and demographic bias with representative, consented participants. This is a general vision model, not a scientifically validated universal attractiveness measure.
-- Complete privacy/legal review for face-photo processing in launch regions and publish accurate retention, deletion, and provider disclosures.
-- Connect a payment provider and server-verified checkout before enabling paid unlocks. The premium control is still a UI placeholder.
+The Capacitor project is in `android/`. Run `npm run mobile:sync` after web changes, then open it with `npm run mobile:android`.
+
+## Limits
+
+- One person per photo, with the face turned toward the camera.
+- The limits are set for profile photos and were tuned on a small set of portraits.
+
+The sample portraits are drawings, not photos of real people.
