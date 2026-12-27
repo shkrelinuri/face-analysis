@@ -59,6 +59,7 @@ The Capacitor project is in `android/`. Run `npm run mobile:sync` after web chan
 
 ## Limits
 
+- Needs WebGL, which almost every phone and computer has. Without it, only the samples work.
 - One person per photo, with the face turned toward the camera.
 - The limits are set for profile photos and were tuned on a small set of portraits.
 

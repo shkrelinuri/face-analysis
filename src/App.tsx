@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { analyzePhoto, type PhotoResult } from './analysis/detect'
+import { analyzePhoto, type Detection, type PhotoResult } from './analysis/detect'
 import { PhotoStage } from './components/PhotoStage'
 import { Report } from './components/Report'
 
@@ -11,6 +11,11 @@ const SAMPLES = [
 ]
 // The written report needs an account and a server, so it only appears when both are set up.
 const WrittenReport = import.meta.env.VITE_SUPABASE_URL ? lazy(() => import('./report/WrittenReport')) : null
+
+async function samplePoints(url: string): Promise<Detection> {
+  const response = await fetch('./samples/points.json')
+  return (await response.json())[url]
+}
 
 type Photo = { id: number; name: string; url: string; file?: File; result?: PhotoResult; error?: string }
 
@@ -49,7 +54,7 @@ export default function App() {
     for (const photo of added) {
       queue.current = queue.current.then(async () => {
         await new Promise((resolve) => window.setTimeout(resolve, 30))
-        const outcome = await analyzePhoto(photo.url).then(
+        const outcome = await analyzePhoto(photo.url, photo.file ? undefined : () => samplePoints(photo.url)).then(
           (result) => ({ result }),
           (error: Error) => ({ error: error.message }),
         )

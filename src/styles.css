@@ -129,7 +129,7 @@ footer { margin-top: 72px; padding: 22px 0 34px; border-top: 1px solid var(--lin
   .intro { grid-template-columns: 1fr; padding: 22px 0 26px; }
   .work { grid-template-columns: minmax(0, 1fr); gap: 28px; margin-inline: -16px; padding: 16px; }
   .start { grid-template-columns: 1fr; gap: 20px; }
-  .start-photo { height: 240px; object-position: 50% 28%; }
+  .start-photo { height: auto; aspect-ratio: 4 / 3; max-height: 420px; object-position: 50% 32%; }
   .stage { max-height: none; }
   .actions button { flex: 1 1 140px; }
   h2 { font-size: 26px; }

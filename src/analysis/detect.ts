@@ -1,6 +1,8 @@
 import type { FaceLandmarker, FaceLandmarkerResult } from '@mediapipe/tasks-vision'
 import { FACE_OUTLINE, analyze, type Analysis, type Point } from './metrics'
 
+/** What the face model returns for one face. */
+export type Detection = { landmarks: Point[]; blendshapes: Record<string, number>; matrix: number[] }
 export type PhotoResult = { analysis: Analysis; landmarks: Point[]; width: number; height: number }
 
 const MAX_SIDE = 1600
@@ -93,16 +95,16 @@ function findFaces(model: FaceLandmarker, image: HTMLImageElement) {
   return whole
 }
 
-export async function analyzePhoto(url: string): Promise<PhotoResult> {
-  const image = new Image()
-  image.src = url
-  try {
-    await image.decode()
-  } catch {
-    throw new Error('This file could not be opened. Save it as a JPEG or PNG and try again.')
-  }
-  const { naturalWidth: width, naturalHeight: height } = image
+let webGL: boolean | undefined
 
+/** The model reads photos through WebGL, which some browsers and work computers turn off. */
+function hasWebGL() {
+  webGL ??= Boolean(document.createElement('canvas').getContext('webgl2'))
+  return webGL
+}
+
+export async function detectFace(image: HTMLImageElement): Promise<Detection> {
+  if (!hasWebGL()) throw new Error('Graphics acceleration (WebGL) is off in this browser, and the face model needs it. Turn it on in the browser settings, or open this page on your phone.')
   let model: FaceLandmarker
   try {
     model = await getLandmarker()
@@ -112,12 +114,29 @@ export async function analyzePhoto(url: string): Promise<PhotoResult> {
   const found = findFaces(model, image)
   if (!found.faceLandmarks.length) throw new Error('No face found. Use a photo where the face is clear and turned toward the camera.')
   if (found.faceLandmarks.length > 1) throw new Error('More than one face found. Crop the photo to one person.')
+  return {
+    landmarks: found.faceLandmarks[0].map(({ x, y }) => ({ x, y })),
+    blendshapes: Object.fromEntries(found.faceBlendshapes[0].categories.map((item) => [item.categoryName, item.score])),
+    matrix: [...found.facialTransformationMatrixes[0].data],
+  }
+}
 
-  const landmarks = found.faceLandmarks[0].map(({ x, y }) => ({ x, y }))
+export async function analyzePhoto(url: string, savedPoints?: () => Promise<Detection>): Promise<PhotoResult> {
+  const image = new Image()
+  image.src = url
+  try {
+    await image.decode()
+  } catch {
+    throw new Error('This file could not be opened. Save it as a JPEG or PNG and try again.')
+  }
+  const { naturalWidth: width, naturalHeight: height } = image
+
+  // The saved points let the samples run in browsers where the model can't.
+  const { landmarks, blendshapes, matrix } = !hasWebGL() && savedPoints ? await savedPoints() : await detectFace(image)
   const analysis = analyze({
     landmarks,
-    blendshapes: Object.fromEntries(found.faceBlendshapes[0].categories.map((item) => [item.categoryName, item.score])),
-    matrix: found.facialTransformationMatrixes[0].data,
+    blendshapes,
+    matrix,
     photoWidth: width,
     photoHeight: height,
     crop: cropFace(image, FACE_OUTLINE.map((index) => landmarks[index])),
