@@ -197,13 +197,17 @@ export default function App() {
     window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'instant' }))
   }
 
+  /** Gives back what went wrong, or nothing. */
   const attempt = async (what: View | 'report', work: () => Promise<void>) => {
+    let problem = ''
     setBusy(what)
     setNotice('')
     // Let the busy text show before the model takes over the page.
     await new Promise((resolve) => window.setTimeout(resolve, 40))
-    try { await work() } catch (error) { setNotice(error instanceof Error ? error.message : 'Something went wrong. Try another photo.') }
+    try { await work() } catch (error) { problem = error instanceof Error ? error.message : 'Something went wrong. Try another photo.' }
+    setNotice(problem)
     setBusy(null)
+    return problem
   }
   const release = (photo: Side | null) => { if (photo?.url.startsWith('blob:')) URL.revokeObjectURL(photo.url) }
 
