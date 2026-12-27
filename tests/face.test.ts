@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { DEFINITIONS, SOURCES, angleAt, asymmetry, measure, rate, scoreFor, type Points } from '../src/face/measure.ts'
+import { FRONT_POINTS, SIDE_POINTS, frontPoints } from '../src/face/points.ts'
+import { blemishShare, skinScore } from '../src/face/skin.ts'
+
+const load = (name: string) => JSON.parse(readFileSync(new URL(`../public/samples/${name}`, import.meta.url), 'utf8'))
+const side: Points = load('side-points.json')
+const mesh = load('front-points.json').landmarks
+const front = frontPoints(mesh, 900, 1125)
+
+const change = (points: Points, move: (x: number, y: number) => [number, number]): Points =>
+  Object.fromEntries(Object.entries(points).map(([id, { x, y }]) => { const [nx, ny] = move(x, y); return [id, { x: nx, y: ny }] }))
+const values = (view: 'front' | 'side', points: Points) => DEFINITIONS.filter((item) => item.view === view).map((item) => item.value(points))
+const close = (a: number[], b: number[]) => a.forEach((value, index) => assert.ok(Math.abs(value - b[index]) < 1e-6, `${index}: ${value} and ${b[index]}`))
+const turn = (angle: number) => (x: number, y: number): [number, number] => [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)]
+
+test('angles are right for known shapes', () => {
+  assert.equal(Math.round(angleAt({ x: 0, y: -1 }, { x: 0, y: 0 }, { x: 1, y: 0 })), 90)
+  assert.equal(Math.round(angleAt({ x: -1, y: 0 }, { x: 0, y: 0 }, { x: 1, y: 0 })), 180)
+})
+
+test('photo size and a tilted head do not change the values', () => {
+  close(values('front', change(front, (x, y) => [x * 3, y * 3])), values('front', front))
+  close(values('front', change(front, turn(0.2))), values('front', front))
+  close(values('side', change(side, turn(-0.15))), values('side', side))
+})
+
+test('a profile facing left gives the same values as one facing right', () => {
+  close(values('side', change(side, (x, y) => [-x, y])), values('side', side))
+})
+
+test('the three thirds add up to the whole face', () => {
+  const [upper, middle, lower] = values('front', front)
+  assert.ok(Math.abs(upper + middle + lower - 100) < 1e-6)
+})
+
+test('outer eye corners that are higher give a positive tilt', () => {
+  const tilt = (points: Points) => DEFINITIONS.find((item) => item.id === 'eyeTilt')!.value(points)
+  const level = { ...front, eyeOuterL: { x: 300, y: 480 }, eyeInnerL: { x: 400, y: 480 }, eyeInnerR: { x: 500, y: 480 }, eyeOuterR: { x: 600, y: 480 } }
+  assert.ok(Math.abs(tilt(level)) < 1e-6)
+  assert.ok(tilt({ ...level, eyeOuterL: { x: 300, y: 470 }, eyeOuterR: { x: 600, y: 470 } }) > 5)
+})
+
+test('a set-back midface reads above 180 degrees', () => {
+  const value = DEFINITIONS.find((item) => item.id === 'convexity')!.value
+  assert.ok(value(side) < 180)
+  assert.ok(value({ ...side, noseBase: { ...side.noseBase, x: side.noseBase.x - 60 } }) > 180)
+})
+
+test('the lower lip is negative behind the E-line and positive in front', () => {
+  const value = DEFINITIONS.find((item) => item.id === 'lipLine')!.value
+  assert.ok(value({ ...side, lipLower: { ...side.lipLower, x: side.lipLower.x - 40 } }) < 0)
+  assert.ok(value({ ...side, lipLower: { ...side.lipLower, x: side.lipLower.x + 40 } }) > 0)
+})
+
+test('scores fall with distance from the average, in both directions', () => {
+  assert.deepEqual([0, 1, 2, 3].map(scoreFor), [100, 78, 37, 11])
+  assert.equal(scoreFor(-2), scoreFor(2))
+})
+
+test('every measurement uses known points, and every average has a source', () => {
+  const known = { front: new Set(FRONT_POINTS.map((item) => item.id)), side: new Set(SIDE_POINTS.map((item) => item.id)) }
+  for (const item of DEFINITIONS) {
+    item.lines.flat().forEach((id) => assert.ok(known[item.view].has(id), `${item.id}: ${id}`))
+    assert.equal(Boolean(item.norm), Boolean(item.source && SOURCES[item.source]), item.id)
+  }
+  assert.ok(FRONT_POINTS.every((item) => front[item.id]))
+})
+
+test('missing skin or hair passes its share on instead of counting as zero', () => {
+  const measured = [...measure('front', front, 'male'), ...measure('side', side, 'male')]
+  const alone = rate(measured)
+  assert.equal(alone.overall, alone.harmony)
+  assert.ok(rate(measured, 100, 100).overall > alone.overall)
+  assert.ok(rate(measured, 0, 20).overall < alone.overall)
+})
+
+test('a mirrored face has almost no left-right difference', () => {
+  assert.ok(asymmetry(mesh, 900, 1125) < 0.6)
+  const pushed = mesh.map((point: { x: number; y: number }, index: number) => (index === 291 ? { ...point, x: point.x + 0.1 } : point))
+  assert.ok(asymmetry(pushed, 900, 1125) > asymmetry(mesh, 900, 1125) + 0.5)
+})
+
+function skin(tone: [number, number, number], spots: number) {
+  const [width, height] = [300, 300]
+  const rgb = new Uint8ClampedArray(width * height * 4)
+  for (let index = 0; index < width * height; index += 1) {
+    const [x, y] = [index % width, Math.floor(index / width)]
+    // Soft light from one side, which should not count as a mark.
+    const light = 1 - x / width / 3
+    const spot = spots && x % spots < 7 && y % spots < 7
+    tone.forEach((value, channel) => { rgb[index * 4 + channel] = value * light * (spot ? [0.92, 0.72, 0.72][channel] : 1) })
+  }
+  return blemishShare({ rgb, mask: new Uint8Array(width * height).fill(1), width, height })
+}
+
+test('skin tone and soft shadows do not count as marks, spots do', () => {
+  for (const tone of [[235, 200, 180], [150, 105, 80], [85, 55, 42]] as [number, number, number][]) {
+    assert.equal(skinScore(skin(tone, 0)), 100)
+    const some = skinScore(skin(tone, 40))
+    const many = skinScore(skin(tone, 22))
+    assert.ok(some < 95 && many < some, `${tone}: ${some}, ${many}`)
+  }
+})

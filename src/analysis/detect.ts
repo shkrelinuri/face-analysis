@@ -1,9 +1,20 @@
 import type { FaceLandmarker, FaceLandmarkerResult } from '@mediapipe/tasks-vision'
-import { FACE_OUTLINE, analyze, type Analysis, type Point } from './metrics'
+import { areaPoints, blemishShare } from '../face/skin'
+import { asymmetry } from '../face/measure'
+import { FACE_OUTLINE, analyze, headPose, type Analysis, type Point } from './metrics'
 
 /** What the face model returns for one face. */
 export type Detection = { landmarks: Point[]; blendshapes: Record<string, number>; matrix: number[] }
-export type PhotoResult = { analysis: Analysis; landmarks: Point[]; width: number; height: number }
+export type FrontResult = {
+  quality: Analysis
+  landmarks: Point[]
+  width: number
+  height: number
+  smiling: boolean
+  asymmetry: number
+  /** Share of the skin with marks, or undefined when the photo is too small or blurry to tell. */
+  blemishes?: number
+}
 
 const MAX_SIDE = 1600
 const CROP_WIDTH = 256
@@ -121,7 +132,33 @@ export async function detectFace(image: HTMLImageElement): Promise<Detection> {
   }
 }
 
-export async function analyzePhoto(url: string, savedPoints?: () => Promise<Detection>): Promise<PhotoResult> {
+const SKIN_WIDTH = 420
+const SKIN_MINIMUM = 220
+
+function skinPatch(image: HTMLImageElement, landmarks: Point[]) {
+  const at = (point: Point) => ({ x: point.x * image.naturalWidth, y: point.y * image.naturalHeight })
+  const areas = areaPoints(landmarks).map((area) => area.map(at))
+  const outline = FACE_OUTLINE.map((index) => at(landmarks[index]))
+  const left = Math.min(...outline.map((point) => point.x))
+  const top = Math.min(...outline.map((point) => point.y))
+  const faceWidth = Math.max(...outline.map((point) => point.x)) - left
+  const faceHeight = Math.max(...outline.map((point) => point.y)) - top
+  if (faceWidth < SKIN_MINIMUM) return null
+  const width = Math.round(Math.min(SKIN_WIDTH, faceWidth))
+  const height = Math.round((faceHeight / faceWidth) * width)
+  const { context } = drawTo(image, width, height, [left, top, faceWidth, faceHeight])
+  const rgb = context.getImageData(0, 0, width, height).data
+  context.clearRect(0, 0, width, height)
+  for (const area of areas) {
+    context.beginPath()
+    area.forEach((point) => context.lineTo(((point.x - left) / faceWidth) * width, ((point.y - top) / faceHeight) * height))
+    context.fill()
+  }
+  const drawn = context.getImageData(0, 0, width, height).data
+  return { rgb, mask: Uint8Array.from({ length: width * height }, (_, index) => (drawn[index * 4 + 3] > 127 ? 1 : 0)), width, height }
+}
+
+export async function openImage(url: string) {
   const image = new Image()
   image.src = url
   try {
@@ -129,11 +166,17 @@ export async function analyzePhoto(url: string, savedPoints?: () => Promise<Dete
   } catch {
     throw new Error('This file could not be opened. Save it as a JPEG or PNG and try again.')
   }
+  return image
+}
+
+export async function analyzeFront(url: string, savedPoints?: () => Promise<Detection>): Promise<FrontResult> {
+  const image = await openImage(url)
   const { naturalWidth: width, naturalHeight: height } = image
 
-  // The saved points let the samples run in browsers where the model can't.
+  // The saved points let the sample run in browsers where the model can't.
   const { landmarks, blendshapes, matrix } = !hasWebGL() && savedPoints ? await savedPoints() : await detectFace(image)
-  const analysis = analyze({
+  if (Math.abs(headPose(landmarks, matrix, width / height).yaw) > 32) throw new Error('The face is turned too far. Use a photo that looks straight at the camera.')
+  const quality = analyze({
     landmarks,
     blendshapes,
     matrix,
@@ -141,5 +184,15 @@ export async function analyzePhoto(url: string, savedPoints?: () => Promise<Dete
     photoHeight: height,
     crop: cropFace(image, FACE_OUTLINE.map((index) => landmarks[index])),
   })
-  return { analysis, landmarks, width, height }
+  const sharp = quality.checks.find((check) => check.id === 'sharpness')!.score >= 50
+  const patch = sharp ? skinPatch(image, landmarks) : null
+  return {
+    quality,
+    landmarks,
+    width,
+    height,
+    smiling: Math.max(blendshapes.mouthSmileLeft ?? 0, blendshapes.mouthSmileRight ?? 0) > 0.45,
+    asymmetry: asymmetry(landmarks, width, height),
+    blemishes: patch ? blemishShare(patch) : undefined,
+  }
 }
