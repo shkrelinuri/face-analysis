@@ -9,7 +9,7 @@ const ring = (share: number) => GROUPS.map((_, index) => radarPoint(index, share
 /** The six category scores as one shape. The dashed ring is where a typical face lands. */
 export function Radar({ groups, chosen, onChoose }: { groups: Partial<Record<Group, number>>; chosen?: Group; onChoose: (group: Group) => void }) {
   return (
-    <svg className="radar" viewBox="-184 -138 368 276" role="group" aria-label="Harmony by category">
+    <svg className="radar" viewBox="-204 -138 408 276" role="group" aria-label="Harmony by category">
       {[0.25, 0.5, 0.75, 1].map((share) => <polygon key={share} className="ring" points={ring(share)} />)}
       {GROUPS.map((_, index) => { const [x, y] = radarPoint(index, 1, 100); return <line key={index} className="ring" x2={x} y2={y} /> })}
       <polygon className="typical" points={ring(0.82)} />
