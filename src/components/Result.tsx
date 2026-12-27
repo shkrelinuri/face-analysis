@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CROATIA, GROUPS, NORWOOD, SOURCES, impacts, type Group, type Measured, type Rating, type Reference, type View } from '../face/measure'
-import { FREE_GROUPS, PRICE, accountsOn, saveScan, type Account } from '../account/account'
+import { FREE_GROUPS, PRICE, paymentsOn, saveScan, type Account } from '../account/account'
 import { FRONT_POINTS, SIDE_POINTS } from '../face/points'
 import type { HairReading } from '../face/hair'
 import type { SkinStats } from '../face/skin'
@@ -273,7 +273,7 @@ export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair
 
       <section className="save">
         <h2>Save or share</h2>
-        {accountsOn && !sample && (account.pass
+        {(account.ready || account.user) && !sample && (account.canSave
           ? (
             <div className="row keep">
               <label className="pick">Name <input type="text" maxLength={60} value={label} placeholder="Before haircut" onChange={(event) => setLabel(event.target.value)} /></label>
@@ -281,7 +281,14 @@ export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair
               <p className="small">Saves the numbers, not the photos.</p>
             </div>
           )
-          : <p className="small">With the full report you can also save results and compare them over time.</p>)}
+          : paymentsOn
+            ? <p className="small">With the full report you can also save results and compare them over time.</p>
+            : (
+              <div className="row keep">
+                <button type="button" className="primary" onClick={() => attempt(account.signIn)}>Sign in with Google to save</button>
+                <p className="small">Free. It saves the numbers, not the photos, so you can compare over time.</p>
+              </div>
+            ))}
         <fieldset className="segment">
           <legend>On the picture, show</legend>
           {([['photo', 'the photo'], ['eyes', 'the photo with eyes covered'], ['none', 'no photo']] as const).map(([id, label]) => <label key={id}><input type="radio" name="face" checked={face === id} onChange={() => setFace(id)} />{label}</label>)}

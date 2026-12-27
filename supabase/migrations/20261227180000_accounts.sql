@@ -34,6 +34,11 @@ create function public.has_pass() returns boolean
 language sql stable security invoker set search_path = ''
 as $$ select exists (select 1 from public.purchases where user_id = (select auth.uid()) and status = 'paid') $$;
 
+-- Saving is free for everyone who signed in until payments start. A later migration turns this to true.
+create function public.payments_on() returns boolean
+language sql immutable security invoker set search_path = ''
+as $$ select false $$;
+
 create function public.scan_count() returns bigint
 language sql stable security invoker set search_path = ''
 as $$ select count(*) from public.scans where user_id = (select auth.uid()) $$;
@@ -41,13 +46,13 @@ as $$ select count(*) from public.scans where user_id = (select auth.uid()) $$;
 create policy "Read own purchases" on public.purchases for select to authenticated using (user_id = (select auth.uid()));
 create policy "Read own scans" on public.scans for select to authenticated using (user_id = (select auth.uid()));
 create policy "Delete own scans" on public.scans for delete to authenticated using (user_id = (select auth.uid()));
-create policy "Save scans with a pass" on public.scans for insert to authenticated
-  with check (user_id = (select auth.uid()) and public.has_pass() and public.scan_count() < 500);
+create policy "Save own scans" on public.scans for insert to authenticated
+  with check (user_id = (select auth.uid()) and (not public.payments_on() or public.has_pass()) and public.scan_count() < 500);
 
 revoke all on public.purchases, public.scans from anon, authenticated;
-revoke all on function public.has_pass(), public.scan_count() from public, anon;
+revoke all on function public.has_pass(), public.payments_on(), public.scan_count() from public, anon;
 grant select on public.purchases to authenticated;
 grant select, delete on public.scans to authenticated;
 grant insert (label, reference, overall, harmony, skin, hair, groups, readings) on public.scans to authenticated;
-grant execute on function public.has_pass(), public.scan_count() to authenticated;
+grant execute on function public.has_pass(), public.payments_on(), public.scan_count() to authenticated;
 grant select, insert, update on public.purchases to service_role;

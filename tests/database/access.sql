@@ -13,6 +13,9 @@ select expect('visitors cannot read purchases', try('select * from purchases'), 
 reset role;
 
 set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000000a';
+select expect('saving is free before payments start', try(:add), '1');
+select expect('people can delete it again', try('delete from scans'), '1');
+reset role; create or replace function public.payments_on() returns boolean language sql immutable set search_path = '' as $$ select true $$; set role authenticated;
 select expect('no saving without a pass', try(:add), 'refused');
 select expect('nobody can give themselves a pass', try($$insert into purchases (order_id, user_id, status) values ('x', '00000000-0000-0000-0000-00000000000a', 'paid')$$), 'refused');
 reset role;

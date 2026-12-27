@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { DEFINITIONS, GROUPS, SOURCES, type Group, type Measured, type View } from '../face/measure'
-import { FREE_GROUPS, PRICE, accountsOn } from '../account/account'
+import { FREE_GROUPS, PRICE, accountsOn, paymentsOn } from '../account/account'
 import { Viewer, type Shown } from './Viewer'
 
 type Props = { sample: Record<View, Shown> | null; measured: Measured[]; busy: boolean; onStart: () => void; onSample: () => void }
@@ -83,8 +83,8 @@ export function Landing({ sample, measured, busy, onStart, onSample }: Props) {
       </section>
 
       <section className="page price" id="price">
-        <h2>{accountsOn ? `Free to try, ${PRICE} for everything` : 'Everything is free right now'}</h2>
-        {accountsOn ? (
+        <h2>{paymentsOn ? `Free to try, ${PRICE} for everything` : 'Everything is free right now'}</h2>
+        {paymentsOn ? (
           <div className="plans">
             <div><h3>Free</h3><p>No account needed.</p><ul className="ticks"><li>Overall score and all seven category scores</li><li>{DEFINITIONS.filter((item) => FREE_GROUPS.includes(item.group)).length} measurements of proportions, eyes and brows</li><li>Three things that lift your score and three that lower it</li></ul><button type="button" className="secondary" onClick={onStart}>Measure my face</button></div>
             <div className="best"><h3>Full report, {PRICE} once</h3><p>One payment, no subscription.</p><ul className="ticks"><li>All {DEFINITIONS.length} measurements</li><li>Everything that lifts and lowers your score</li><li>Saved results to compare over time</li></ul><button type="button" className="primary" onClick={onStart}>Start with your photos</button></div>

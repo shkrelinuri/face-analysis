@@ -32,15 +32,19 @@ async function whoIs(request: Request, settings: Settings): Promise<User | null>
   return user.id ? user : null
 }
 
+/** New secret keys go in the apikey header only. The old ones are tokens and are needed in both. */
+const admin = ({ secretKey }: Settings): Record<string, string> => (secretKey.startsWith('sb_') ? { apikey: secretKey } : { apikey: secretKey, Authorization: `Bearer ${secretKey}` })
+
 const database = (settings: Settings, path: string, init: RequestInit = {}) => fetch(`${settings.supabaseUrl}/rest/v1/${path}`, {
   ...init,
-  headers: { apikey: settings.secretKey, 'Content-Type': 'application/json', ...init.headers },
+  headers: { ...admin(settings), 'Content-Type': 'application/json', ...init.headers },
 })
 
 /** Starts a payment for the signed-in person and returns the address of the payment page. */
 export async function checkout(request: Request, settings: Settings): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(settings) })
   if (request.method !== 'POST') return answer(settings, 405, { error: 'Use POST.' })
+  if (!settings.polarToken || !settings.polarProduct) return answer(settings, 503, { error: 'Payments are not open yet.' })
   const user = await whoIs(request, settings)
   if (!user) return answer(settings, 401, { error: 'Sign in first.' })
 
@@ -90,6 +94,7 @@ const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Polar calls this after a payment or a refund. It is the only thing that can give or take away access. */
 export async function webhook(request: Request, settings: Settings): Promise<Response> {
   if (request.method !== 'POST') return answer(settings, 405, { error: 'Use POST.' })
+  if (!settings.polarSecret || !settings.polarProduct) return answer(settings, 503, { error: 'Payments are not open yet.' })
   const body = await request.text()
   if (!(await isSigned(request, body, settings.polarSecret))) return answer(settings, 401, { error: 'Wrong signature.' })
 
@@ -122,6 +127,6 @@ export async function deleteAccount(request: Request, settings: Settings): Promi
   if (request.method !== 'POST') return answer(settings, 405, { error: 'Use POST.' })
   const user = await whoIs(request, settings)
   if (!user) return answer(settings, 401, { error: 'Sign in first.' })
-  const response = await fetch(`${settings.supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(user.id)}`, { method: 'DELETE', headers: { apikey: settings.secretKey, Authorization: `Bearer ${settings.secretKey}` } })
+  const response = await fetch(`${settings.supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(user.id)}`, { method: 'DELETE', headers: admin(settings) })
   return response.ok ? answer(settings, 200, { deleted: true }) : answer(settings, 502, { error: 'The account could not be deleted. Try again in a minute.' })
 }

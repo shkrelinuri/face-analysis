@@ -59,7 +59,7 @@ Some studies give lengths but no ratio. Those ratios and their spread are estima
 
 ## Privacy
 
-The models and their files are served from the app itself, and a content security policy blocks the page from contacting any other site. MediaPipe is pinned to 0.10.21, because newer releases send usage data to Google.
+The models and their files are served from the app itself, and a content security policy blocks the page from contacting any site except the account database. MediaPipe is pinned to 0.10.21, because newer releases send usage data to Google.
 
 ## Run locally
 
@@ -77,9 +77,9 @@ npm test        # measurement and scoring tests
 npm run build   # static site in dist/
 ```
 
-## Optional: accounts and payments
+## Accounts and payments
 
-Off by default. With the settings from `docs/accounts.md`, people can sign in with Google, pay once for the full report, and save results. Only numbers are saved, never photos or points.
+People can sign in with Google and save results in Supabase. Only numbers are saved, never photos or points. Payments through Polar are built but off. `docs/accounts.md` has the setup for both, and without it the site works with everything open.
 
 - `supabase/migrations`: tables with row level security, tested in `tests/database`
 - `supabase/functions`: opens the payment page, and confirms payments from signed messages

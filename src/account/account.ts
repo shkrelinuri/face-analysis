@@ -7,8 +7,9 @@ const KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
 
 /** Shown on the page, such as "$7.99". The real price is set at the payment company. */
 export const PRICE = (import.meta.env.VITE_PRICE as string | undefined) ?? ''
-/** Without a database everything is open. Nothing is locked until payments are set up. */
-export const accountsOn = Boolean(URL_ && KEY && PRICE)
+export const accountsOn = Boolean(URL_ && KEY)
+/** Without a price everything is open, and signed-in people save for free. */
+export const paymentsOn = Boolean(accountsOn && PRICE)
 
 export const FREE_GROUPS: Group[] = ['proportions', 'eyes']
 
@@ -37,10 +38,11 @@ export function useAccount() {
   const [user, setUser] = useState<User | null>(null)
   const [pass, setPass] = useState(false)
   const [waiting, setWaiting] = useState(false)
+  const [ready, setReady] = useState(false)
   const id = useRef<string | undefined>(undefined)
 
   const check = useCallback(async () => {
-    if (!id.current) return false
+    if (!id.current || !paymentsOn) return false
     const { data } = await (await database()).from('purchases').select('order_id').eq('status', 'paid').limit(1)
     const paid = Boolean(data?.length)
     setPass(paid)
@@ -50,8 +52,10 @@ export function useAccount() {
 
   useEffect(() => {
     if (!accountsOn) return undefined
-    let stop = () => {}
     let gone = false
+    let stop = () => {}
+    // The sign-in button only shows once Google sign-in is switched on in the database settings.
+    void fetch(`${URL_}/auth/v1/settings`, { headers: { apikey: KEY! } }).then((response) => response.json()).then((settings) => { if (!gone) setReady(Boolean(settings.external?.google)) }).catch(() => {})
     void database().then((db) => {
       if (gone) return
       const { data } = db.auth.onAuthStateChange((_event, session) => {
@@ -94,7 +98,7 @@ export function useAccount() {
   const signOut = async () => { await (await database()).auth.signOut({ scope: 'local' }) }
   const remove = async () => { await call('delete-account'); await signOut() }
 
-  return { user, pass, waiting, signIn, signOut, buy, remove, open: !accountsOn || pass }
+  return { user, pass, waiting, ready, signIn, signOut, buy, remove, open: !paymentsOn || pass, canSave: Boolean(user) && (!paymentsOn || pass) }
 }
 export type Account = ReturnType<typeof useAccount>
 

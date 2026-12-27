@@ -15,9 +15,9 @@ export const settings = (): Settings => ({
   supabaseUrl: need('SUPABASE_URL'),
   secretKey: key('SUPABASE_SECRET_KEYS', 'SUPABASE_SERVICE_ROLE_KEY'),
   publishableKey: key('SUPABASE_PUBLISHABLE_KEYS', 'SUPABASE_ANON_KEY'),
-  polarToken: need('POLAR_ACCESS_TOKEN'),
-  polarProduct: need('POLAR_PRODUCT_ID'),
-  polarSecret: need('POLAR_WEBHOOK_SECRET'),
+  polarToken: Deno.env.get('POLAR_ACCESS_TOKEN') ?? '',
+  polarProduct: Deno.env.get('POLAR_PRODUCT_ID') ?? '',
+  polarSecret: Deno.env.get('POLAR_WEBHOOK_SECRET') ?? '',
   polarUrl: Deno.env.get('POLAR_API_URL') || 'https://api.polar.sh',
-  siteUrl: need('SITE_URL'),
+  siteUrl: Deno.env.get('SITE_URL') || 'https://shkrelinuri.github.io/facescore/',
 })

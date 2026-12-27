@@ -9,6 +9,8 @@ The site works without any of this, and then everything is open. To turn it on y
 3. Under Authentication, turn on Google and enter the client ID and secret from Google Cloud. In Google Cloud, add the callback address that Supabase shows.
 4. Under Authentication, URL configuration, set the site URL and add `https://YOUR-SITE/facescore/?signin=1` to the redirect URLs.
 
+Sign-in works from here on, and saving is free. The sign-in button appears by itself once Google is on.
+
 ## 2. Payments
 
 1. Create an organization on polar.sh and add a payout account.
@@ -29,7 +31,7 @@ These secrets belong in Supabase only, never in the code or in `.env` files that
 
 ## 4. Site
 
-Build with `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and `VITE_PRICE`. All three are safe to be public.
+Build with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for accounts. Add `VITE_PRICE` to start charging, and run a migration that makes `payments_on()` return true. They are safe to be public.
 
 ## Tests
 

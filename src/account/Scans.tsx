@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { DEFINITIONS, GROUPS } from '../face/measure'
-import { deleteScan, loadScans, type Account, type Scan } from './account'
+import { deleteScan, loadScans, paymentsOn, type Account, type Scan } from './account'
 
 const day = (value: string) => new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 const signed = (value: number) => (value > 0 ? `+${value}` : value < 0 ? `\u2212${-value}` : 'no change')
@@ -47,7 +47,7 @@ export function Scans({ account, onNew }: { account: Account; onNew: () => void 
       <div className="danger">
         <button type="button" className="text" onClick={() => account.signOut()}>Sign out</button>
         {sure
-          ? <p>This deletes your account, your results and your full access. It can't be undone. <button type="button" className="text" onClick={() => attempt(account.remove)}>Delete everything</button> <button type="button" className="text" onClick={() => setSure(false)}>Keep my account</button></p>
+          ? <p>This deletes your account, your results{paymentsOn && ' and your full access'}. It can't be undone. <button type="button" className="text" onClick={() => attempt(account.remove)}>Delete everything</button> <button type="button" className="text" onClick={() => setSure(false)}>Keep my account</button></p>
           : <button type="button" className="text" onClick={() => setSure(true)}>Delete my account</button>}
       </div>
     </section>

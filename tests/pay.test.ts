@@ -48,6 +48,13 @@ test('nobody pays twice', async () => {
   assert.ok(calls.every((call) => !call.url.startsWith('https://polar.test')))
 })
 
+test('nothing opens before payments are set up', async () => {
+  serve({})
+  const closed = { ...settings, polarToken: '', polarProduct: '', polarSecret: '' }
+  assert.equal((await checkout(post(signedIn), closed)).status, 503)
+  assert.equal((await webhook(event('order.paid', {}), closed)).status, 503)
+})
+
 function event(type: string, data: object, { key = KEY, age = 0 } = {}) {
   const body = JSON.stringify({ type, data: { id: 'o1', status: 'paid', product_id: 'product-1', total_amount: 799, currency: 'usd', customer: { external_id: USER }, ...data } })
   const time = String(Math.floor(Date.now() / 1000) - age)

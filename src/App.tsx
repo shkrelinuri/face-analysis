@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PassDialog } from './account/PassDialog'
 import { Scans } from './account/Scans'
-import { accountsOn, useAccount } from './account/account'
+import { accountsOn, paymentsOn, useAccount } from './account/account'
 import { analyzeFront, analyzeSide, openImage, type Detection, type FrontResult } from './analysis/detect'
 import { Camera } from './components/Camera'
 import { Landing } from './components/Landing'
@@ -252,7 +252,7 @@ export default function App() {
           {step === 'home' && <a href="#method">How it scores</a>}
           {accountsOn && (account.user
             ? <button type="button" className="text" onClick={() => go('scans')}>My results</button>
-            : <button type="button" className="text" onClick={() => account.signIn().catch((error: Error) => window.alert(error.message))}>Sign in</button>)}
+            : account.ready && <button type="button" className="text" onClick={() => account.signIn().catch((error: Error) => window.alert(error.message))}>Sign in</button>)}
           <button type="button" className="text" onClick={switchTheme}>{theme === 'dark' ? 'Light' : 'Dark'} mode</button>
         </nav>
       </header>
@@ -323,7 +323,7 @@ export default function App() {
       {passOpen && <PassDialog account={account} onClose={() => setPassOpen(false)} />}
       <footer className="page">
         <p>Built by <a href="https://shkrelinuri.github.io/portfolio/">Nuri Shkreli</a>. The face, hair and outline models are MediaPipe models by Google. This is not a medical tool.</p>
-        <p><a href="https://github.com/shkrelinuri/face-analysis">Code</a>{accountsOn && <> <a href="./terms.html">Terms and refunds</a> <a href="./privacy.html">Privacy</a></>}</p>
+        <p><a href="https://github.com/shkrelinuri/face-analysis">Code</a>{accountsOn && <> <a href="./terms.html">Terms{paymentsOn && ' and refunds'}</a> <a href="./privacy.html">Privacy</a></>}</p>
       </footer>
     </>
   )
