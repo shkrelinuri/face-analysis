@@ -33,6 +33,11 @@ const CHECK = { front: ['hairline', 'neckL', 'neckR'], side: ['tragus', 'gonion'
 
 /** Points that are hidden or that nobody has looked at yet. */
 const unsure = (view: View, { hidden, seen }: Side) => [...hidden, ...CHECK[view].filter((id) => !seen.includes(id))]
+/** The points to confirm, plus the throat when it was clearly put in the wrong place. */
+const toCheck = (view: View, points: Points) => {
+  const lost = view === 'side' && points.throat && points.glabella ? measure('side', points, 'male').some((item) => item.unsure === 'throat') : false
+  return lost ? [...CHECK[view], 'throat'] : CHECK[view]
+}
 const readJson = async <T,>(url: string) => (await (await fetch(url)).json()) as T
 type Size = Omit<Photo, 'url'>
 const cropFront = (points: Points, photo: Size) => cropTo([points.hairline, points.chin, points.faceL, points.faceR, points.neckL, points.neckR], photo, 1.6)
@@ -220,7 +225,7 @@ export default function App() {
         view={view}
         photo={photo}
         info={INFO[view]}
-        check={view === 'side' && !photo.found.noseTip ? all : CHECK[view]}
+        check={view === 'side' && !photo.found.noseTip ? all : toCheck(view, photo.found)}
         hidden={photo.hidden}
         seen={photo.seen}
         onSeen={(id) => update(view, (value) => ({ ...value, seen: [...value.seen, id] }))}

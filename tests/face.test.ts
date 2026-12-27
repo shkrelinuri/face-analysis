@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { DEFINITIONS, GROUPS, SOURCES, impacts, angleAt, asymmetry, measure, rate, scoreFor, type Points } from '../src/face/measure.ts'
+import { DEFINITIONS, GROUPS, SOURCES, impacts, angleAt, asymmetry, measure, rate, rateSaved, scoreFor, type Points } from '../src/face/measure.ts'
 import { FRONT_POINTS, SIDE_POINTS, frontPoints } from '../src/face/points.ts'
 import { hairStage, readFrontHair, readSideHair } from '../src/face/hair.ts'
 import { faceSide, headBox, readProfile } from '../src/face/profile.ts'
@@ -106,10 +106,32 @@ test('lifts and drops add up to the distance from a typical score', () => {
   assert.ok(Math.abs(82 + total - rate(measured).overall) <= 1)
 })
 
-test('every category counts the same, however many measurements it has', () => {
-  const { harmony, groups } = rate([...measure('front', front, 'male'), ...measure('side', side, 'male')])
-  assert.equal(Object.keys(groups).length, GROUPS.length)
-  assert.ok(Math.abs(harmony - Object.values(groups).reduce((sum, value) => sum + value, 0) / GROUPS.length) <= 1)
+test('each photo has its own score, and the front counts more', () => {
+  const [fronts, sides] = [measure('front', front, 'male'), measure('side', side, 'male')]
+  const both = rate([...fronts, ...sides], 90, 100)
+  assert.equal(both.front, rate(fronts, 90, 100).overall)
+  assert.equal(both.side, rate(sides).overall)
+  assert.ok(Math.abs(both.overall - (both.front! * 0.65 + both.side! * 0.35)) <= 1)
+  assert.equal(Object.keys(both.groups).length, GROUPS.length)
+  assert.equal(rate(fronts).side, undefined)
+})
+
+test('categories count the same inside a photo, however many measurements they have', () => {
+  const item = (group: 'eyes' | 'nose', score: number) => ({ view: 'front' as const, group, score })
+  assert.equal(rate([item('eyes', 100), item('eyes', 100), item('eyes', 100), item('nose', 50)]).front, 75)
+})
+
+test('a throat point in the wrong place is not scored', () => {
+  const wrong = { ...side, throat: { x: side.menton.x, y: side.menton.y + 200 } }
+  const item = measure('side', wrong, 'male').find(({ id }) => id === 'neckAngle')!
+  assert.equal(item.unsure, 'throat')
+  assert.equal(item.score, undefined)
+})
+
+test('saved values give the same scores again', () => {
+  const measured = [...measure('front', front, 'male'), ...measure('side', side, 'male')]
+  const saved = Object.fromEntries(measured.map((item) => [item.id, Math.round(item.value * 1000) / 1000]))
+  assert.deepEqual(rateSaved(saved, 'male', 90, 100), rate(measured, 90, 100))
 })
 
 /** The drawn side face as a flat shape, drawn from its points, with a round head and a neck. */

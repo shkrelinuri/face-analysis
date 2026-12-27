@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
-import type { Group, Measured, Rating, Reference } from '../face/measure'
+import { rateSaved, type Group, type Measured, type Rating, type Reference } from '../face/measure'
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
@@ -19,6 +19,7 @@ const database = () => (client ??= import('@supabase/supabase-js').then(({ creat
 export type Scan = {
   id: string; created_at: string; label: string; reference: Reference; overall: number; harmony: number; skin: number | null; hair: number | null
   groups: Partial<Record<Group, number>>; readings: Record<string, number>
+  front?: number; side?: number
 }
 
 const here = (mark: string) => `${window.location.origin}${window.location.pathname}?${mark}=1`
@@ -113,7 +114,11 @@ export async function saveScan(rating: Rating, measured: Measured[], reference: 
 export async function loadScans(): Promise<Scan[]> {
   const { data, error } = await (await database()).from('scans').select('*').order('created_at', { ascending: false })
   if (error) throw new Error('Your results could not be loaded. Try again in a minute.')
-  return data as Scan[]
+  // The values are what counts. The scores are worked out again, so results from before a scoring change still compare.
+  return (data as Scan[]).map((scan) => {
+    const { overall, harmony, groups, front, side } = rateSaved(scan.readings, scan.reference, scan.skin ?? undefined, scan.hair ?? undefined)
+    return { ...scan, overall, harmony, groups, front, side }
+  })
 }
 export async function deleteScan(id: string) {
   const { error } = await (await database()).from('scans').delete().eq('id', id)

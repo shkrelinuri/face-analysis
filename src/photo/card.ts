@@ -47,11 +47,11 @@ export async function drawCard({ rating, photo, hideEyes }: Card): Promise<Blob>
   text('Overall score', column, 104, 38, 500, SOFT)
   text(String(rating.overall), column - 8, 312, 236, 740)
   text('out of 100', column, 362, 34, 500, SOFT)
-  const parts: [string, number | undefined][] = [['Facial harmony', rating.harmony], ['Skin clearness', rating.skin], ['Hair', rating.hair]]
+  const parts: [string, number | undefined][] = [['Front', rating.front], ['Side', rating.side], ['Skin clearness', rating.skin], ['Hair', rating.hair]]
   parts.forEach(([label, score], index) => {
-    const y = 460 + index * 74
+    const y = 444 + index * 62
     context.fillStyle = '#6b7df5'
-    context.fillRect(column, y - 48, 1020 - column, 2)
+    context.fillRect(column, y - 43, 1020 - column, 2)
     text(label, column, y, 34)
     text(score === undefined ? 'not scored' : String(score), 1020, y, score === undefined ? 30 : 40, 700, INK, 'right')
   })

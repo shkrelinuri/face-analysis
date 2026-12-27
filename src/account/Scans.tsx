@@ -12,8 +12,8 @@ const amount = (value: number, unit: string) => `${value.toFixed(unit === '×' ?
 
 function saveAll(scans: Scan[]) {
   const rows = [
-    ['Name', 'Date', 'Compared with', 'Overall', 'Harmony', 'Skin', 'Hair', ...GROUPS.map((group) => group.label), ...DEFINITIONS.map((item) => item.label)],
-    ...scans.map((scan) => [scan.label, day(scan.created_at), scan.reference === 'male' ? 'men' : 'women', scan.overall, scan.harmony, scan.skin ?? '', scan.hair ?? '', ...GROUPS.map(({ id }) => scan.groups[id] ?? ''), ...DEFINITIONS.map(({ id, unit }) => (scan.readings[id] === undefined ? '' : amount(scan.readings[id], unit)))]),
+    ['Name', 'Date', 'Compared with', 'Overall', 'Front', 'Side', 'Skin', 'Hair', ...GROUPS.map((group) => group.label), ...DEFINITIONS.map((item) => item.label)],
+    ...scans.map((scan) => [scan.label, day(scan.created_at), scan.reference === 'male' ? 'men' : 'women', scan.overall, scan.front ?? '', scan.side ?? '', scan.skin ?? '', scan.hair ?? '', ...GROUPS.map(({ id }) => scan.groups[id] ?? ''), ...DEFINITIONS.map(({ id, unit }) => (scan.readings[id] === undefined ? '' : amount(scan.readings[id], unit)))]),
   ]
   // A name that starts like a formula would run in Excel.
   const cell = (value: string | number) => `"${String(value).replace(/^(?=[=+@\t]|-\D)/, "'").replace(/"/g, '""')}"`
@@ -59,6 +59,7 @@ export function Scans({ account, onNew, onDeleted }: { account: Account; onNew: 
               <div>
                 <h2>{nameOf(scan)}</h2>
                 <p>{scan.label && `${day(scan.created_at)}. `}{before ? `Overall ${signed(scan.overall - before.overall)} since ${day(before.created_at)}.` : 'First result.'}</p>
+                <p className="both">Front <b>{scan.front ?? 'n/a'}</b> Side <b>{scan.side ?? 'n/a'}</b></p>
                 <dl>{GROUPS.filter(({ id }) => scan.groups[id] !== undefined).map(({ id, label }) => <div key={id}><dt>{label}</dt><dd>{scan.groups[id]}{before?.groups[id] !== undefined && scan.groups[id] !== before.groups[id] && <span> {signed(scan.groups[id]! - before.groups[id]!)}</span>}</dd></div>)}</dl>
                 <details><summary>All {Object.keys(scan.readings).length} values</summary>
                   <ul className="values">{DEFINITIONS.filter(({ id }) => scan.readings[id] !== undefined).map(({ id, label, unit }) => <li key={id}><span>{label}</span><b>{amount(scan.readings[id], unit)}</b></li>)}</ul>

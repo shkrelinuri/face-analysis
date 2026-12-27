@@ -19,7 +19,7 @@ export function Progress({ scans }: { scans: Scan[] }) {
   const at = (index: number) => ({ x: SIDE + (index / (old.length - 1)) * (W - SIDE - 34), y: TOP + ((high - values[index]) / (high - low)) * (H - TOP * 2) })
   const every = Math.ceil(old.length / 8)
   const pick = (label: string, value: string, change: (id: string) => void) => <label className="pick">{label} <select value={value} onChange={(event) => change(event.target.value)}>{scans.map((scan) => <option key={scan.id} value={scan.id}>{nameOf(scan)}, {scan.overall}</option>)}</select></label>
-  const rows: [string, number | null | undefined, number | null | undefined][] = [['Overall', a.overall, b.overall], ...GROUPS.map(({ id, label }): [string, number | undefined, number | undefined] => [label, a.groups[id], b.groups[id]]), ['Skin clearness', a.skin, b.skin], ['Hair', a.hair, b.hair]]
+  const rows: [string, number | null | undefined, number | null | undefined][] = [['Overall', a.overall, b.overall], ['Front', a.front, b.front], ['Side', a.side, b.side], ...GROUPS.map(({ id, label }): [string, number | undefined, number | undefined] => [label, a.groups[id], b.groups[id]]), ['Skin clearness', a.skin, b.skin], ['Hair', a.hair, b.hair]]
 
   return (
     <div className="progress">

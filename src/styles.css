@@ -288,7 +288,12 @@ select, input[type='text'] { min-height: 44px; padding: 0 12px; border: 1.5px so
 .made { max-width: 40ch; margin-top: 10px; color: var(--on-plate-soft); font-size: 16px; line-height: 1.4; }
 .score { display: flex; align-items: baseline; gap: 14px; margin-top: 4px; color: var(--on-plate-soft); font-size: 19px; }
 .score strong { margin-left: -.05em; color: var(--on-plate); font-size: clamp(130px, 13.5vw, 190px); line-height: .84; font-weight: 860; font-stretch: 75%; letter-spacing: -.02em; }
-.summary dl { max-width: 440px; margin-top: 26px; }
+.views { display: flex; gap: 14px 30px; margin-top: 22px; }
+.views p { display: flex; align-items: center; gap: 12px; line-height: 1.2; font-weight: 640; }
+.views b { font-size: 58px; line-height: .86; font-weight: 840; font-stretch: 75%; color: var(--mark); }
+.views small { display: block; margin-top: 3px; color: var(--on-plate-soft); font-size: 14px; font-weight: 480; }
+.summary h3 { margin-top: 24px; font-size: 16px; }
+.summary dl { max-width: 440px; margin-top: 4px; }
 .summary dl > div { display: grid; grid-template-columns: 7.6em 1fr; gap: 16px; align-items: center; min-height: 38px; }
 .summary dd { display: flex; align-items: center; gap: 14px; }
 .summary dd b { width: 2em; text-align: right; font-size: 19px; font-weight: 640; }
@@ -406,6 +411,8 @@ td { font-weight: 640; }
 .ask button { min-height: 44px; padding: 0 16px; }
 .scans li h2 { font-size: 28px; }
 .scans li p { color: var(--soft); }
+.scans li .both { margin-top: 6px; color: var(--ink); }
+.both b { margin-right: 14px; font-size: 20px; }
 .scans dl { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 10px 0 4px; font-size: 16px; }
 .scans dl > div { display: flex; gap: 7px; }
 .scans dt { color: var(--soft); }

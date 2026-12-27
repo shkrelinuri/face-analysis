@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CROATIA, GROUPS, NORWOOD, SOURCES, impacts, type Group, type Measured, type Rating, type Reference, type View } from '../face/measure'
+import { CROATIA, GROUPS, NORWOOD, SOURCES, VIEW_SHARE, impacts, type Group, type Measured, type Rating, type Reference, type View } from '../face/measure'
 import { FREE_GROUPS, PRICE, paymentsOn, saveScan, type Account } from '../account/account'
 import { FRONT_POINTS, SIDE_POINTS } from '../face/points'
 import type { HairReading } from '../face/hair'
@@ -129,7 +129,7 @@ export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair
   }
   const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([], 'a.png', { type: 'image/png' })] })
 
-  const parts: [string, number | undefined][] = [['Facial harmony', rating.harmony], ['Skin clearness', rating.skin], ['Hair', rating.hair]]
+  const parts: [string, number | undefined][] = [['Face shape', rating.shape.front], ['Skin clearness', rating.skin], ['Hair', rating.hair]]
 
   return (
     <div className="result">
@@ -138,9 +138,13 @@ export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair
           {(['front', 'side'] as const).map((view) => <Viewer key={view} photo={photos[view]} view={view} group={measured.filter((item) => item.view === view && item.score !== undefined && !isLocked(item))} layers={new Set(['photo', 'lines'])} />)}
         </div>
         <div className="total">
-          <h2>{sample ? 'Score of the sample' : 'Your score'}</h2>
+          <h2>{sample ? 'Overall score of the sample' : 'Your overall score'}</h2>
           <p className="score"><strong>{rating.overall}</strong><span>out of 100</span></p>
           {sample && <p className="made">This man is computer-generated. The app read his two pictures the same way it reads yours.</p>}
+          <div className="views">
+            {(['front', 'side'] as const).map((view) => <p key={view}><b>{rating[view] ?? 'n/a'}</b><span>{view === 'front' ? 'Front' : 'Side'}<small>{VIEW_SHARE[view]}% of the overall</small></span></p>)}
+          </div>
+          <h3>Inside the front score</h3>
           <dl>
             {parts.map(([label, score]) => (
               <div key={label}><dt>{label}</dt><dd>{score === undefined ? <em>Not scored</em> : <><span className="bar-track"><i className={grade(score)} style={{ width: `${score}%` }} /></span><b>{score}</b></>}</dd></div>
@@ -171,7 +175,7 @@ export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair
             </ul>
           </div>
         ))}
-        <p className="small">Points of the overall score, next to a measurement that scores a typical 82. A typical face gets a harmony of about 76 to 87. Far from average is not the same as unattractive.</p>
+        <p className="small">Points of the overall score, next to a measurement that scores a typical 82. By our estimate, 8 in 10 people get between 76 and 87 overall, because most faces are close to average in most ways. So a few points are a real difference. Far from average is not the same as unattractive.</p>
       </section>
 
       {!unlocked && (
@@ -183,7 +187,7 @@ export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair
 
       {waiting.length > 0 && (
         <div className="waiting">
-          <p>{waiting.length} {waiting.length === 1 ? 'measurement is' : 'measurements are'} not scored, because you marked a point as hidden or did not check it.</p>
+          <p>{waiting.length} {waiting.length === 1 ? 'measurement is' : 'measurements are'} not scored, because a point is hidden, not checked yet or looks misplaced.</p>
           {[...new Set(waiting.map((item) => item.unsure!))].map((id) => <button key={id} type="button" className="secondary" onClick={() => onFix(waiting.find((item) => item.unsure === id)!.view, id)}>Check the {nameOf(id)}</button>)}
         </div>
       )}
@@ -223,7 +227,7 @@ export function Result({ rating, measured, photos, asymmetry, skin, hair, onHair
                     <button type="button" aria-expanded={open === item.id} onClick={() => choose(item)}>
                       <span className="name">{item.label}</span>
                       <span className="value">{isLocked(item) ? '' : item.text}</span>
-                      {isLocked(item) ? <span className="unscored">Full report</span> : item.z === undefined ? <span className="unscored">{item.unsure ? 'Point not checked' : item.menOnly ? 'Men only' : 'Not scored'}</span> : <><Range z={item.z} /><span className={`mark ${grade(item.score!)}`}>{item.score}</span></>}
+                      {isLocked(item) ? <span className="unscored">Full report</span> : item.z === undefined ? <span className="unscored">{item.unsure ? 'Check the point' : item.menOnly ? 'Men only' : 'Not scored'}</span> : <><Range z={item.z} /><span className={`mark ${grade(item.score!)}`}>{item.score}</span></>}
                     </button>
                     {open === item.id && (
                       <div className="more">

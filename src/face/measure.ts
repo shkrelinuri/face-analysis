@@ -45,6 +45,8 @@ export type Definition = {
   /** True when the study gives lengths, and the ratio and its spread were worked out from them. */
   derived?: boolean
   croatia?: Record<Reference, number>
+  /** Outside these values a point is almost certainly in the wrong place, so nothing is scored until it is moved. */
+  limits?: { low: number; high: number; point: string }
   value: (points: Points) => number
   /** Lines to draw on the photo. */
   lines: [string, string][]
@@ -231,7 +233,7 @@ export const DEFINITIONS: Definition[] = [
   { id: 'mentolabial', view: 'side', group: 'jaw', label: 'Lower lip to chin angle', explain: 'Angle in the fold above the chin (mentolabial angle).', unit: '°', norm: norm([129.3, 7.23], [132.2, 9.5]), source: 'shiraz', croatia: { male: 129.26, female: 134.5 }, value: (p) => angleAt(p.lipLower, p.chinFold, p.pogonion), lines: [['lipLower', 'chinFold'], ['chinFold', 'pogonion']] },
   { id: 'chinAhead', view: 'side', group: 'jaw', label: 'Chin projection', explain: 'How far the chin is in front of the line from nose base to chin fold, as a share of the nose length.', unit: '%', norm: pair(SHIRAZ.chinAhead, SHIRAZ.nose, 100), source: 'shiraz', derived: true, value: (p) => (ahead(p, 'pogonion', 'noseBase', 'chinFold') / distance(p.nasion, p.noseBase)) * 100, lines: [['noseBase', 'chinFold'], ['chinFold', 'pogonion']] },
   { id: 'jawAngle', view: 'side', group: 'jaw', label: 'Jaw angle', explain: 'Ear, jaw corner and chin (gonial angle). The average comes from X-rays, so compare it loosely.', unit: '°', norm: norm([124.19, 6.85], [124.19, 6.85]), source: 'nepal', value: (p) => angleAt(p.tragus, p.gonion, p.menton), lines: [['tragus', 'gonion'], ['gonion', 'menton']] },
-  { id: 'neckAngle', view: 'side', group: 'jaw', label: 'Chin to neck angle', explain: 'Angle between the face and the underside of the chin (cervicomental angle).', unit: '°', norm: norm([100.44, 8.3], [97.2, 5.6]), source: 'shiraz', value: (p) => between(p.glabella.x - p.pogonion.x, p.glabella.y - p.pogonion.y, p.throat.x - p.menton.x, p.throat.y - p.menton.y), lines: [['glabella', 'pogonion'], ['menton', 'throat']] },
+  { id: 'neckAngle', view: 'side', group: 'jaw', label: 'Chin to neck angle', explain: 'Angle between the face and the underside of the chin (cervicomental angle).', unit: '°', norm: norm([100.44, 8.3], [97.2, 5.6]), limits: { low: 60, high: 145, point: 'throat' }, source: 'shiraz', value: (p) => between(p.glabella.x - p.pogonion.x, p.glabella.y - p.pogonion.y, p.throat.x - p.menton.x, p.throat.y - p.menton.y), lines: [['glabella', 'pogonion'], ['menton', 'throat']] },
   { id: 'chinHeight', view: 'side', group: 'jaw', label: 'Chin height', explain: 'Fold to bottom of the chin, divided by nose base to upper lip.', unit: '×', norm: pair(SHIRAZ.chin, SHIRAZ.philtrum), source: 'shiraz', derived: true, value: (p) => distance(p.chinFold, p.menton) / distance(p.noseBase, p.lipUpper), lines: [['chinFold', 'menton'], ['noseBase', 'lipUpper']] },
   { id: 'jawShape', view: 'side', group: 'jaw', label: 'Jaw height to length', explain: 'Ear to jaw corner, divided by jaw corner to chin.', unit: '×', value: (p) => distance(p.tragus, p.gonion) / distance(p.gonion, p.menton), lines: [['tragus', 'gonion'], ['gonion', 'menton']] },
   { id: 'throatLength', view: 'side', group: 'jaw', label: 'Chin to throat length', explain: 'Bottom of the chin to the throat corner, as a share of nose bridge to chin.', unit: '%', value: (p) => (distance(p.menton, p.throat) / distance(p.nasion, p.menton)) * 100, lines: [['menton', 'throat']] },
@@ -276,18 +278,19 @@ const format = (value: number, unit: Definition['unit']) => (unit === '×' ? val
 
 /**
  * 100 at the average, 78 at one standard deviation, 37 at two, 11 at three.
- * With 20 of these averaged, 9 in 10 people from the studies would get a harmony between 74 and 89.
+ * Simulated people from the studies land close together: 8 in 10 get between 76 and 87 overall, with photo errors counted in.
  */
 export const scoreFor = (z: number) => Math.round(100 * Math.exp(-((z / 2) ** 2)))
 
 /** `guessed` holds points nobody has checked yet. Whatever needs one of them is shown but not scored. */
 export function measure(view: View, points: Points, reference: Reference, readings: Points[] = [], guessed: string[] = []): Measured[] {
-  return DEFINITIONS.filter((item) => item.view === view).map(({ id, group, label, explain, unit, norm: norms, derived, source, croatia, value, lines }) => {
+  return DEFINITIONS.filter((item) => item.view === view).map(({ id, group, label, explain, unit, norm: norms, derived, source, croatia, limits, value, lines }) => {
     let unsure: string | undefined
     const result = value(new Proxy(points, { get: (all, point: string) => {
       if (guessed.includes(point)) unsure = point
       return all[point]
     } }))
+    if (limits && (result < limits.low || result > limits.high)) unsure ??= limits.point
     const others = readings.map(value)
     const spread = others.length > 1 ? Math.sqrt(others.reduce((sum, other) => sum + (other - result) ** 2, 0) / others.length) : undefined
     const base = { id, view, group, label, explain, unit, value: result, text: format(result, unit), derived, source, lines, wobble: spread === undefined ? undefined : format(spread, unit) }
@@ -327,21 +330,59 @@ export const NORWOOD = [
 
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 
-export type Rating = { overall: number; harmony: number; groups: Partial<Record<Group, number>>; skin?: number; hair?: number }
+export type Rating = {
+  overall: number
+  /** One score for each photo. Skin and hair belong to the front. */
+  front?: number
+  side?: number
+  /** The face shape alone, in each photo. */
+  shape: Partial<Record<View, number>>
+  harmony: number
+  groups: Partial<Record<Group, number>>
+  skin?: number
+  hair?: number
+}
 
-/** Measurements count the same inside a group, and groups count the same in harmony. Then harmony is 70 parts, skin 20 and hair 10. */
-export function rate(measured: Measured[], skin?: number, hair?: number): Rating {
-  const groups: Partial<Record<Group, number>> = {}
-  for (const { id } of GROUPS) {
-    const scores = measured.filter((item) => item.group === id && item.score !== undefined).map((item) => item.score!)
-    if (scores.length) groups[id] = Math.round(average(scores))
-  }
-  const harmony = average(Object.values(groups))
-  const parts: [number | undefined, number][] = [[harmony, 70], [skin, 20], [hair, 10]]
+/** People mostly meet a face from the front, so it counts more. The split is a choice made for this app, not a study result. */
+export const VIEW_SHARE: Record<View, number> = { front: 65, side: 35 }
+export const FRONT_SHARE = { shape: 75, skin: 15, hair: 10 }
+
+const weighted = (parts: [number | undefined, number][]) => {
   const used = parts.filter((part): part is [number, number] => part[0] !== undefined)
-  const overall = used.reduce((sum, [value, weight]) => sum + value * weight, 0) / used.reduce((sum, [, weight]) => sum + weight, 0)
+  return used.length ? used.reduce((sum, [value, weight]) => sum + value * weight, 0) / used.reduce((sum, [, weight]) => sum + weight, 0) : undefined
+}
+type Scored = Pick<Measured, 'view' | 'group' | 'score'>
+const groupScore = (measured: Scored[], group: Group) => {
+  const scores = measured.filter((item) => item.group === group && item.score !== undefined).map((item) => item.score!)
+  return scores.length ? average(scores) : undefined
+}
+
+/** Measurements count the same inside a category, and categories count the same inside a photo. */
+export function rate(measured: Scored[], skin?: number, hair?: number): Rating {
   const round = (value?: number) => (value === undefined ? undefined : Math.round(value))
-  return { overall: Math.round(overall), harmony: Math.round(harmony), groups, skin: round(skin), hair: round(hair) }
+  const shapeOf = (view: View) => weighted(GROUPS.map(({ id }) => [groupScore(measured.filter((item) => item.view === view), id), 1]))
+  const shape = { front: shapeOf('front'), side: shapeOf('side') }
+  const front = weighted([[shape.front, FRONT_SHARE.shape], [skin, FRONT_SHARE.skin], [hair, FRONT_SHARE.hair]])
+  const both = (one?: number, two?: number) => weighted([[one, VIEW_SHARE.front], [two, VIEW_SHARE.side]]) ?? 0
+  return {
+    overall: Math.round(both(front, shape.side)),
+    front: round(front),
+    side: round(shape.side),
+    shape: { front: round(shape.front), side: round(shape.side) },
+    harmony: Math.round(both(shape.front, shape.side)),
+    groups: Object.fromEntries(GROUPS.flatMap(({ id }) => { const score = round(groupScore(measured, id)); return score === undefined ? [] : [[id, score]] })),
+    skin: round(skin),
+    hair: round(hair),
+  }
+}
+
+/** Rates saved values again, so old and new results are always scored the same way. */
+export function rateSaved(readings: Record<string, number>, reference: Reference, skin?: number, hair?: number): Rating {
+  return rate(DEFINITIONS.flatMap(({ id, view, group, norm: norms, limits }) => {
+    const [value, own] = [readings[id], norms?.[reference]]
+    if (value === undefined || !own || (limits && (value < limits.low || value > limits.high))) return []
+    return [{ view, group, score: scoreFor((value - own.mean) / own.sd) }]
+  }), skin, hair)
 }
 
 /** What a typical measurement scores. Used to tell what lifts a score and what lowers it. */
@@ -350,8 +391,13 @@ export type Impact = { item: Measured; points: number }
 
 /** How many points of the overall score each measurement adds or costs, next to a typical one. */
 export function impacts(measured: Measured[], skin?: number, hair?: number): Impact[] {
-  const [parts, used] = [70 + (skin === undefined ? 0 : 20) + (hair === undefined ? 0 : 10), measured.filter((item) => item.score !== undefined)]
-  const groups = new Set(used.map((item) => item.group)).size
-  return used.map((item) => ({ item, points: ((item.score! - TYPICAL) / used.filter((other) => other.group === item.group).length / groups) * (70 / parts) }))
-    .sort((a, b) => b.points - a.points)
+  const used = measured.filter((item) => item.score !== undefined)
+  const views = (['front', 'side'] as const).filter((view) => used.some((item) => item.view === view))
+  const total = views.reduce((sum, view) => sum + VIEW_SHARE[view], 0)
+  const shape = FRONT_SHARE.shape / (FRONT_SHARE.shape + (skin === undefined ? 0 : FRONT_SHARE.skin) + (hair === undefined ? 0 : FRONT_SHARE.hair))
+  return used.map((item) => {
+    const same = used.filter((other) => other.view === item.view)
+    const share = (VIEW_SHARE[item.view] / total) * (item.view === 'front' ? shape : 1)
+    return { item, points: ((item.score! - TYPICAL) / same.filter((other) => other.group === item.group).length / new Set(same.map((other) => other.group)).size) * share }
+  }).sort((a, b) => b.points - a.points)
 }

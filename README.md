@@ -1,6 +1,6 @@
 # FaceScore
 
-Measures a face from a front and a side photo, takes 74 measurements of the face and skull, compares them with published studies, and gives a harmony score and an overall score. Everything runs in the browser, so photos are never uploaded.
+Measures a face from a front and a side photo, takes 74 measurements of the face and skull, compares them with published studies, and gives a score for the front, one for the side and one for both. Everything runs in the browser, so photos are never uploaded.
 
 **[Try it in your browser](https://shkrelinuri.github.io/facescore/)** (sample result included)
 
@@ -28,7 +28,7 @@ Twenty-two are shown but not scored, because I found no average that fits how th
 4. **Check:** every point can be dragged, with a magnifier. Points the models only guess, such as the ear and the skull under the hair, are scored only once the person has confirmed them.
 5. **Score:** each value is turned into standard deviations from the average for men or women. The average scores 100, one deviation 78, two 37. The skull is measured as if the head were level, even in a tilted photo.
 6. **Hair:** `src/face/hair.ts` compares the hairline at the temples and in the middle, and checks for hair along the top and back of the skull. The person can correct it.
-7. **Report:** harmony is the mean of the seven categories. It counts 70%, skin 20%, hair 10%. The report lists what lifts and what lowers the score, in points.
+7. **Report:** each photo gets its own score, in which every category counts the same. The front score is 75% face shape, 15% skin and 10% hair. The side score is shape only. The overall score is 65% front and 35% side, a choice made for this app. The report lists what lifts and what lowers the score, in points.
 
 The report also shows each half of the face mirrored into a whole one. The result can be saved as a picture (with the eyes covered or no photo), a PDF or a table. Signed-in people can save results, see their score over time, compare two results and download them all.
 

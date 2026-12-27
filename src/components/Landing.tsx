@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DEFINITIONS, GROUPS, SOURCES, type Group, type Measured, type View } from '../face/measure'
+import { DEFINITIONS, FRONT_SHARE, GROUPS, VIEW_SHARE, SOURCES, type Group, type Measured, type View } from '../face/measure'
 import { FREE_GROUPS, PRICE, accountsOn, paymentsOn } from '../account/account'
 import { HeroFaces } from './HeroFaces'
 import { Viewer, type Shown } from './Viewer'
@@ -98,10 +98,10 @@ export function Landing({ sample, measured, busy, onStart, onSample }: Props) {
         <div className="columns">
           <div>
             <p>Each measurement is compared with the average of a published study, counted in standard deviations. A value at the average gets 100, one deviation away gets 78, two get 37 and three get 11.</p>
-            <p>Harmony is the mean of the categories, so a category with many measurements does not count more. The overall score is 70% harmony, 20% skin and 10% hair. Hair is read from both photos on the Norwood scale. If skin or hair can't be read, its share goes to the rest.</p>
+            <p>Each photo gets its own score. Categories count the same inside a photo, however many measurements they have. The front score is {FRONT_SHARE.shape}% face shape, {FRONT_SHARE.skin}% skin and {FRONT_SHARE.hair}% hair. The side score is shape only. The overall score is {VIEW_SHARE.front}% front and {VIEW_SHARE.side}% side, because people mostly see a face from the front. Hair is read from both photos on the Norwood scale. If skin or hair can't be read, its share goes to the rest.</p>
             <h3>What the score can't tell you</h3>
             <p>Studies do find that faces closer to the average <a href="https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11828934/">tend to be rated as more attractive</a>. But no formula predicts how attractive one person is, and many attractive faces are far from average. The weights, and the skin and hair scales, were chosen for this app and don't come from a study.</p>
-            <p>The studies used tools, 3D cameras, photos or X-rays, and some groups were small. Normal proportions also differ between populations. A lower score can simply mean a different background, or a different camera.</p>
+            <p>The studies used tools, 3D cameras, photos or X-rays, and some groups were small. Normal proportions also differ between populations, so a lower score can simply mean a different background, or a different camera. No background gets extra points or loses any.</p>
           </div>
           <div>
             <h3>Where the averages come from</h3>
