@@ -1,5 +1,7 @@
 // Face measurements from named points, compared with published averages. No DOM here, so it can be tested in Node.
 
+import { PHOTO } from './photo.ts'
+
 export type Point = { x: number; y: number }
 export type Points = Record<string, Point>
 export type Reference = 'male' | 'female'
@@ -278,9 +280,20 @@ const format = (value: number, unit: Definition['unit']) => (unit === '×' ? val
 
 /**
  * 100 at the average, 78 at one standard deviation, 37 at two, 11 at three.
- * Simulated people from the studies land close together: 8 in 10 get between 76 and 87 overall, with photo errors counted in.
  */
 export const scoreFor = (z: number) => Math.round(100 * Math.exp(-((z / 2) ** 2)))
+
+/** One misplaced point should not ruin a category, so nothing counts as further away than this. */
+const FURTHEST = 2.5
+export const matchFor = (z: number) => scoreFor(Math.max(-FURTHEST, Math.min(FURTHEST, z)))
+
+/** The study average and spread as they show up in photos. */
+export function normFor({ id, norm: norms }: Pick<Definition, 'id' | 'norm'>, reference: Reference): Norm | undefined {
+  const study = norms?.[reference]
+  if (!study) return undefined
+  const [shift, spread] = PHOTO[id] ?? [0, 1.2]
+  return { mean: study.mean + shift * study.sd, sd: study.sd * spread }
+}
 
 /** `guessed` holds points nobody has checked yet. Whatever needs one of them is shown but not scored. */
 export function measure(view: View, points: Points, reference: Reference, readings: Points[] = [], guessed: string[] = []): Measured[] {
@@ -294,12 +307,12 @@ export function measure(view: View, points: Points, reference: Reference, readin
     const others = readings.map(value)
     const spread = others.length > 1 ? Math.sqrt(others.reduce((sum, other) => sum + (other - result) ** 2, 0) / others.length) : undefined
     const base = { id, view, group, label, explain, unit, value: result, text: format(result, unit), derived, source, lines, wobble: spread === undefined ? undefined : format(spread, unit) }
-    const own = norms?.[reference]
+    const own = normFor({ id, norm: norms }, reference)
     if (!own) return norms ? { ...base, menOnly: true } : base
     if (unsure) return { ...base, unsure, average: format(own.mean, unit) }
     const { mean, sd } = own
     const z = (result - mean) / sd
-    return { ...base, average: format(mean, unit), range: `${format(mean - sd, unit)} to ${format(mean + sd, unit)}`, croatia: croatia && format(croatia[reference], unit), z, score: scoreFor(z) }
+    return { ...base, average: format(mean, unit), range: `${format(mean - sd, unit)} to ${format(mean + sd, unit)}`, croatia: croatia && format(croatia[reference], unit), z, score: matchFor(z) }
   })
 }
 

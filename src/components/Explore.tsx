@@ -97,11 +97,11 @@ export function Explore({ pillar, items, photos, reference, start, locked, effec
                 <div className="more">
                   <p>{item.explain}</p>
                   {effect(item) !== undefined && <p>It {effect(item)! >= 0 ? 'adds' : 'costs'} {Math.abs(effect(item)!).toFixed(2)} of a point overall, next to an ordinary value.</p>}
-                  {item.z !== undefined && <p><b>{verdict(item.z)}.</b> Average {item.average}, and about two thirds of people are between {item.range}.{item.croatia && <> The average in <a href={CROATIA.url}>{CROATIA.label}</a> is {item.croatia}.</>}</p>}
+                  {item.z !== undefined && <p><b>{verdict(item.z)}.</b> Average {item.average}, and about two thirds of people are between {item.range}.{item.croatia && <> The plain study average in <a href={CROATIA.url}>{CROATIA.label}</a> is {item.croatia}.</>}</p>}
                   {item.unsure && <p>Check the {nameOf(item.unsure)} to get a score. <button type="button" className="text" onClick={() => onFix(item.view, item.unsure!)}>Check it now</button></p>}
                   {item.menOnly && <p>The study behind this only measured men, so it is not scored for women.</p>}
                   {!item.source && <p>No study average fits how this is measured from a photo, so it is only shown.</p>}
-                  {item.source && <p>Source: <a href={SOURCES[item.source].url}>{SOURCES[item.source].label}</a>{item.derived ? '. The ratio and its spread are worked out from the lengths in the study.' : '.'}</p>}
+                  {item.source && <p>Source: <a href={SOURCES[item.source].url}>{SOURCES[item.source].label}</a>{item.derived ? '. The ratio and its spread are worked out from the lengths in the study.' : '.'} The average and range are adjusted for photos.</p>}
                   {item.wobble && <p>Repeated readings of this photo differ by about {item.wobble}.</p>}
                 </div>
               )}

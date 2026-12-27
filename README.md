@@ -26,7 +26,7 @@ Twenty-two are shown but not scored, because I found no average that fits how th
 2. **Front points:** [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) reads the face five more times, slightly zoomed and turned, and the readings are averaged. A hair model finds the hairline and a person model finds the neck.
 3. **Side points:** face models fail at a full side view, so `src/face/profile.ts` traces the outline of the head and finds the nose, lips, chin, throat, crown and back of the head on it. The hair tells which way the head looks.
 4. **Check:** every point can be dragged, with a magnifier. Points the models only guess, such as the ear and the skull under the hair, are scored only once the person has confirmed them.
-5. **Compare:** each value is turned into standard deviations from the average for men or women. The skull is measured as if the head were level, even in a tilted photo.
+5. **Compare:** each value is turned into standard deviations from the average for men or women. `src/face/photo.ts` first corrects the study averages for photos, because a point on a photo is not what a caliper measures. The skull is measured as if the head were level, even in a tilted photo.
 6. **Hair:** `src/face/hair.ts` compares the hairline at the temples and in the middle, and checks for hair along the top and back of the skull. The person can correct it.
 7. **Score:** `src/face/pillars.ts` builds four pillars from 0 to 10, where 5 is the average person:
 
@@ -37,7 +37,7 @@ Twenty-two are shown but not scored, because I found no average that fits how th
 | Angularity | 20% | jaw width and angle, face height to jaw width, chin projection, line under the chin |
 | Dimorphism | 15% | the values where adult men and women differ by at least 0.3 standard deviations |
 
-The overall score is a weighted geometric mean, so a weak pillar pulls it down more than a strong one lifts it. The share of people below a score comes from simulated people based on the studies.
+The overall score is a weighted geometric mean, so a weak pillar pulls it down more than a strong one lifts it. The share of people below a score is a rough estimate.
 
 ## Accounts
 
@@ -68,6 +68,7 @@ Some studies give lengths but no ratio. Those ratios and their spread are estima
 - Hair adds to the skull, so thick hair makes it look bigger. The skull points should sit where the bone is.
 - The hair stage is an estimate. A shaved head looks the same as a bald one, and a fringe hides the hairline.
 - The weights were chosen for this app. The skin, hair and symmetry scales were set on about 30 test photos, because no study gives an average for them.
+- The correction for photos was set on only 22 front and 3 side photos, so the scale can still be off, most of all from the side.
 - Close selfies distort a face. Photos from about 2 meters work best.
 - The front photo needs WebGL. If the side outline can't be read, the points are placed by hand.
 

@@ -1,37 +1,36 @@
 import type { Point, Points } from './measure.ts'
 
-export type PointInfo = { id: string; label: string; help: string; main?: boolean }
+export type PointInfo = { id: string; label: string; help: string }
 
-/** `main` points are always shown. The rest only appear when someone wants to check every point. */
-const front = (id: string, label: string, help = '', main = false): PointInfo => ({ id, label, help, main })
-const pairOf = (id: string, label: string, help = '', main = false) => [front(`${id}L`, `${label}, left`, help, main), front(`${id}R`, `${label}, right`, help, main)]
+const front = (id: string, label: string, help = ''): PointInfo => ({ id, label, help })
+const pairOf = (id: string, label: string, help = ''): PointInfo[] => [front(`${id}L`, `${label}, left`, help), front(`${id}R`, `${label}, right`, help)]
 
 export const FRONT_POINTS: PointInfo[] = [
-  front('hairline', 'Hairline', 'Middle of the forehead, where the hair starts', true),
-  front('glabella', 'Between the brows', 'On the middle line, level with the brows', true),
-  front('nasion', 'Nose bridge', 'Deepest point of the bridge, between the eyes', true),
+  front('hairline', 'Hairline', 'Middle of the forehead, where the hair starts'),
+  front('glabella', 'Between the brows', 'On the middle line, level with the brows'),
+  front('nasion', 'Nose bridge', 'Deepest point of the bridge, between the eyes'),
   front('noseTipFront', 'Nose tip', 'Middle of the nose tip'),
-  front('noseBase', 'Base of the nose', 'Where the nose meets the upper lip', true),
-  front('lipTop', 'Top of the lips', 'Middle of the upper lip edge', true),
+  front('noseBase', 'Base of the nose', 'Where the nose meets the upper lip'),
+  front('lipTop', 'Top of the lips', 'Middle of the upper lip edge'),
   front('lipLine', 'Mouth line', 'Where the lips meet, in the middle'),
-  front('lipBottom', 'Bottom of the lips', 'Middle of the lower lip edge', true),
-  front('chin', 'Bottom of the chin', 'Lowest point of the chin', true),
+  front('lipBottom', 'Bottom of the lips', 'Middle of the lower lip edge'),
+  front('chin', 'Bottom of the chin', 'Lowest point of the chin'),
   ...pairOf('temple', 'Temple', 'Narrowest part of the forehead, beside the brow'),
   ...pairOf('browIn', 'Inner brow end'),
   ...pairOf('browPeak', 'Brow peak', 'Highest point of the brow'),
   ...pairOf('browTop', 'Top of the brow', 'Above the pupil'),
   ...pairOf('browLow', 'Bottom of the brow', 'Above the pupil'),
-  ...pairOf('eyeOuter', 'Outer eye corner', '', true),
-  ...pairOf('eyeInner', 'Inner eye corner', '', true),
+  ...pairOf('eyeOuter', 'Outer eye corner'),
+  ...pairOf('eyeInner', 'Inner eye corner'),
   ...pairOf('lidTop', 'Upper lid', 'Middle of the upper lid edge'),
   ...pairOf('lidLow', 'Lower lid', 'Middle of the lower lid edge'),
   ...pairOf('pupil', 'Pupil'),
-  ...pairOf('nose', 'Nose edge', 'Widest part of the nose wing', true),
+  ...pairOf('nose', 'Nose edge', 'Widest part of the nose wing'),
   ...pairOf('bow', 'Cupid\'s bow peak'),
-  ...pairOf('mouth', 'Mouth corner', '', true),
-  ...pairOf('face', 'Face edge', 'Beside the ear', true),
-  ...pairOf('jaw', 'Jaw corner', '', true),
-  ...pairOf('neck', 'Neck edge', 'Narrowest part of the neck', true),
+  ...pairOf('mouth', 'Mouth corner'),
+  ...pairOf('face', 'Face edge', 'Beside the ear'),
+  ...pairOf('jaw', 'Jaw corner'),
+  ...pairOf('neck', 'Neck edge', 'Narrowest part of the neck'),
 ]
 
 const MESH: Record<string, number> = {

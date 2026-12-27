@@ -322,6 +322,7 @@ select, input[type='text'] { min-height: 44px; padding: 0 12px; border: 1.5px so
 .loupe::after { left: calc(50% - 1px); top: 25%; width: 2px; height: 50%; }
 .panel { padding-top: 12px; }
 .panel .lead { margin-top: 10px; font-size: 18px; }
+.remind { margin-top: 14px; padding: 12px 16px; border-radius: 8px; color: #0b1034; background: var(--mark); font-weight: 580; line-height: 1.4; }
 .focus { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 20px; align-items: center; min-height: 164px; margin-top: 26px; padding: 16px; border-radius: 14px; background: var(--sheet); }
 .focus > div:only-child { grid-column: 1 / -1; }
 .focus svg { width: 132px; height: 132px; border-radius: 10px; }
@@ -624,6 +625,7 @@ td { font-weight: 640; }
   .points .panel { display: contents; }
   .points h1 { order: -3; font-size: 25px; }
   .points .panel > .lead { display: none; }
+  .remind { order: -2; margin: 0; padding: 8px 12px; font-size: 15px; }
   .focus { order: -2; grid-template-columns: 78px minmax(0, 1fr); gap: 14px; min-height: 104px; margin: 0; padding: 10px; }
   .focus svg { width: 78px; height: 78px; }
   .focus h2 { font-size: 18px; }

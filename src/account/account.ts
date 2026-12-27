@@ -123,7 +123,7 @@ export type Account = ReturnType<typeof useAccount>
 
 const round4 = (value: number) => Math.round(value * 10_000) / 10_000
 const columns = (measured: Measured[], { marks, hair, asymmetry }: Extras) => ({
-  readings: Object.fromEntries(measured.filter((item) => !item.unsure && Number.isFinite(item.value)).map((item) => [item.id, Math.round(item.value * 1000) / 1000])),
+  readings: Object.fromEntries(measured.filter((item) => !item.unsure && Number.isFinite(item.value)).map((item) => [item.id, Math.round(item.value * 100_000) / 100_000])),
   marks: marks ?? null, stage: hair ?? null, asymmetry: asymmetry ?? null,
 })
 const rated = ({ readings, reference, marks, stage, asymmetry }: Row) => rateSaved(readings, reference, { marks: marks ?? undefined, hair: stage ?? undefined, asymmetry: asymmetry ?? undefined })

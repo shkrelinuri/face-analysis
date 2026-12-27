@@ -12,9 +12,9 @@ export function Method({ onStart }: { onStart: () => void }) {
       <div className="columns">
         <div>
           <h2>The scale</h2>
-          <p>Every pillar goes from 0 to 10, and 5 is the average person. About two thirds of people land between 3.8 and 6.2 on a pillar. The overall score puts four pillars together, so it moves less: 6 is already higher than more than 9 in 10 people.</p>
+          <p>Every pillar goes from 0 to 10, and 5 is the average person. About two thirds of people land between 3.8 and 6.2 on a pillar. The overall score puts four pillars together, so it moves less: 6 is already higher than about 9 in 10 people.</p>
           <h2>Harmony, {shareOf.harmony}%</h2>
-          <p>Each measurement is compared with the average of a study. At the average it matches 100%, one standard deviation away 78%, two 37%. The categories count the same inside a photo. The front photo counts {VIEW_SHARE.front}% and the side {VIEW_SHARE.side}%, because people mostly see a face from the front.</p>
+          <p>Each measurement is compared with the average of a study. The averages are first adjusted for photos, because a point on a photo is not quite what a caliper measures. At the average a value matches 100%, one standard deviation away 78%, two 37%, and nothing goes below 21%, so one misplaced point can't ruin a category. A jaw that is sharper than average costs only half, because it is no flaw. The skull counts half in the side photo, because hair hides it. The categories count the same inside a photo. The front photo counts {VIEW_SHARE.front}% and the side {VIEW_SHARE.side}%, because people mostly see a face from the front.</p>
           <p>Studies find that faces closer to the average <a href="https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11828934/">tend to be rated as more attractive</a>, which is why harmony counts most.</p>
           <h2>Features, {shareOf.features}%</h2>
           <p>Skin marks count {FEATURE_SHARE.skin}%, hair {FEATURE_SHARE.hair}% and symmetry {FEATURE_SHARE.symmetry}%. Hair is read on the Norwood scale and only for men. No study gives an average for these from a photo, so the scale was set on about 30 test photos.</p>
@@ -30,7 +30,7 @@ export function Method({ onStart }: { onStart: () => void }) {
           <ul className="sources">{Object.entries(SOURCES).map(([id, source]) => <li key={id}><a href={source.url}>{source.label}</a><span>used for {DEFINITIONS.filter((item) => item.source === id).length}</span></li>)}</ul>
           <h2>What a score can't tell you</h2>
           <p>No formula predicts how attractive one person is. Expression, style, voice and character are not in a photo, and many attractive faces are far from average.</p>
-          <p>The share of people below your score comes from simulated people based on the studies, not from real users. Some studies were small, and normal proportions differ between populations, so a lower score can simply mean a different background or a different camera. No background gets extra points or loses any.</p>
+          <p>The adjustment for photos was set on only 22 front and 3 side photos of real people, so the scale can still be off, most of all from the side. The share of people below your score is a rough estimate from that, not a count of real users. Some studies were small, and normal proportions differ between populations, so a lower score can simply mean a different background or a different camera. No background gets extra points or loses any.</p>
           <h2 id="privacy">What happens to your photos</h2>
           <p>They are measured inside this page, by your own phone or computer, and closing the page clears them.{accountsOn && ' They are only uploaded when you choose to save a full report. Then they are kept in a private place that only your account can open, until you delete the report or the account.'}</p>
           <button type="button" className="primary big" onClick={onStart}>Measure my face</button>

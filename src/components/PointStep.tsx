@@ -28,7 +28,6 @@ type Props = {
 /** One photo with its points. The main button walks through the uncertain ones, then goes on. */
 export function PointStep({ view, photo, info, check, hidden, seen, onSeen, sample, warnings, next, onChange, onHidden, onReset, onFlip, problem, onNext, onBack }: Props) {
   const [selected, setSelected] = useState<string | undefined>(check.find((id) => !seen.includes(id)))
-  const [every, setEvery] = useState(view === 'side')
   const item = info.find(({ id }) => id === selected)
   const left = check.filter((id) => !seen.includes(id))
   const placed = selected ? Boolean(photo.points[selected]) : true
@@ -42,15 +41,15 @@ export function PointStep({ view, photo, info, check, hidden, seen, onSeen, samp
     onSeen(selected!)
     setSelected(left.find((id) => id !== selected))
   }
-  const shown = info.filter(({ id, main }) => every || main || check.includes(id) || id === selected)
 
   return (
     <section className="points">
       <PointEditor url={photo.url} alt={`Your ${view} photo with ${info.length} points`} width={photo.width} height={photo.height} crop={photo.crop} points={photo.points}
-        info={shown} selected={selected} onChange={onChange} onSelect={setSelected} />
+        info={info} selected={selected} onChange={onChange} onSelect={setSelected} />
       <div className="panel">
         <h1>{view === 'front' ? 'Check the front points' : 'Check the side points'}</h1>
-        <p className="lead">{missing ? 'The outline of this photo could not be read, so place the points yourself. It takes about a minute.' : 'The points were placed for you. Drag any that are off. Every measurement depends on them.'}</p>
+        <p className="lead">{missing ? 'The outline of this photo could not be read, so place the points yourself. It takes about a minute.' : `All ${info.length} points were placed for you. Every measurement depends on them.`}</p>
+        {!missing && <p className="remind">Check that every point is in the right place, and drag any that is off.</p>}
         <div className="focus" aria-live="polite">
           {example && <svg viewBox={`${example.x - 130} ${example.y - 130} 260 260`} role="img" aria-label="Example of where the point goes"><image href={sample.url} width={sample.width} height={sample.height} /><circle cx={example.x} cy={example.y} r="12" /></svg>}
           <div>
@@ -66,7 +65,6 @@ export function PointStep({ view, photo, info, check, hidden, seen, onSeen, samp
         )}
         {warnings.length > 0 && <ul className="notes">{warnings.map((note) => <li key={note}>{note}</li>)}</ul>}
         <div className="row tools">
-          {view === 'front' && <label className="tick-row"><input type="checkbox" checked={every} onChange={(event) => setEvery(event.target.checked)} />Show all {info.length} points</label>}
           {!missing && <button type="button" className="text" onClick={onReset}>Undo my changes</button>}
           {onFlip && <button type="button" className="text" onClick={onFlip}>The face looks the other way</button>}
         </div>

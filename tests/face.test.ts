@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { DEFINITIONS, GROUPS, SOURCES, angleAt, asymmetry, measure, scoreFor, type Points } from '../src/face/measure.ts'
+import { DEFINITIONS, GROUPS, SOURCES, angleAt, asymmetry, matchFor, measure, normFor, scoreFor, type Points } from '../src/face/measure.ts'
 import { FRONT_POINTS, SIDE_POINTS, frontPoints } from '../src/face/points.ts'
 import { hairStage, readFrontHair, readSideHair } from '../src/face/hair.ts'
 import { faceSide, headBox, readProfile } from '../src/face/profile.ts'
@@ -144,6 +144,23 @@ test('dimorphism goes up toward the average of the own group', () => {
   assert.ok(toward('female', -1) > 6 && toward('female', 1) < 4)
 })
 
+test('one point in a wrong place cannot take a whole category down', () => {
+  assert.equal(matchFor(2.5), matchFor(40))
+  assert.ok(matchFor(-40) > 20)
+})
+
+test('a sharper jaw costs less harmony than a softer one', () => {
+  const jaw = (z: number) => rate(person(0).map((item) => (['jawWidth', 'jawToEyes'].includes(item.id) ? { ...item, z, score: matchFor(z) } : item)), 'male').views.front!
+  assert.ok(jaw(2) > jaw(-2))
+})
+
+test('every scored value has an average that fits photos', () => {
+  for (const item of DEFINITIONS.filter(({ norm }) => norm?.male)) {
+    const [study, photo] = [item.norm!.male!, normFor(item, 'male')!]
+    assert.ok(Math.abs(photo.mean - study.mean) <= 2 * study.sd && photo.sd > study.sd, item.id)
+  }
+})
+
 test('the front counts more than the side in harmony', () => {
   const half = (near: 'front' | 'side') => rate(person(0).map((item) => (item.view === near ? item : { ...item, z: 2, score: scoreFor(2) })), 'male').pillars.harmony!
   assert.ok(half('front') > half('side'))
@@ -158,7 +175,7 @@ test('a throat point in the wrong place is not scored', () => {
 
 test('saved values give the same scores again', () => {
   const measured = [...measure('front', front, 'male'), ...measure('side', side, 'male')]
-  const saved = Object.fromEntries(measured.map((item) => [item.id, Math.round(item.value * 1000) / 1000]))
+  const saved = Object.fromEntries(measured.map((item) => [item.id, Math.round(item.value * 100_000) / 100_000]))
   const extras = { marks: 0.01, hair: 1, asymmetry: 1.4 }
   assert.deepEqual(rateSaved(saved, 'male', extras), rate(measured, 'male', extras))
 })
@@ -270,6 +287,6 @@ test('a thin neck costs points, a normal one does not, and an unread neck is not
     return measure('front', points, 'male', [], unsure).find((item) => item.id === 'neckToFace')!.score
   }
   assert.ok(neck(0.87)! > 90)
-  assert.ok(neck(0.5)! < 5)
+  assert.ok(neck(0.5)! < 25)
   assert.equal(neck(0.87, ['neckL']), undefined)
 })
