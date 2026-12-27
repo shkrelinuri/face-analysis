@@ -1,0 +1,87 @@
+import { useState } from 'react'
+import { deleteCelebrity, type Celebrity } from '../account/account'
+import { PillarRows } from '../components/PillarRows'
+import { GROUPS, type Reference } from '../face/measure'
+import { PILLARS, type Pillar } from '../face/pillars'
+
+type Props = { list: Celebrity[]; id?: string; owner: boolean; onOpen: (id?: string) => void; onStart: () => void; onChanged: () => void }
+type Order = 'overall' | Pillar | 'name'
+
+const scoreOf = (star: Celebrity, order: Order) => (order === 'overall' || order === 'name' ? star.rating.overall : star.rating.pillars[order] ?? 0)
+
+export function Celebrities({ list, id, owner, onOpen, onStart, onChanged }: Props) {
+  const [text, setText] = useState('')
+  const [who, setWho] = useState<Reference | 'all'>('all')
+  const [order, setOrder] = useState<Order>('overall')
+  const star = list.find((item) => item.id === id)
+  if (star) return <Star star={star} owner={owner} onBack={() => onOpen()} onStart={onStart} onChanged={onChanged} />
+
+  const shown = list
+    .filter((item) => (who === 'all' || item.reference === who) && item.name.toLowerCase().includes(text.trim().toLowerCase()))
+    .sort((a, b) => (order === 'name' ? a.name.localeCompare(b.name) : scoreOf(b, order) - scoreOf(a, order)))
+  return (
+    <section className="page stars">
+      <h1>Celebrities</h1>
+      <p className="lead">Well-known faces, measured from one front and one side photo with the same method as yours.</p>
+      {owner && (
+        <div className="owner-note">
+          <h2>Add someone</h2>
+          <p>Measure two photos of the person like any other face. At the end of the report you will find <b>Add this face to Celebrities</b>. Only you see it. Use photos with a license that allows it, for example from <a href="https://commons.wikimedia.org/">Wikimedia Commons</a>, and write who took them.</p>
+          <button type="button" className="primary" onClick={onStart}>Measure a celebrity</button>
+        </div>
+      )}
+      {list.length > 0 && (
+        <div className="star-tools">
+          <input type="search" aria-label="Search by name" placeholder="Search by name" value={text} onChange={(event) => setText(event.target.value)} />
+          <div className="segment" role="group" aria-label="Show">{([['all', 'All'], ['male', 'Men'], ['female', 'Women']] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={who === value} onClick={() => setWho(value)}>{label}</button>)}</div>
+          <label className="pick">Sort by <select value={order} onChange={(event) => setOrder(event.target.value as Order)}><option value="overall">overall score</option>{PILLARS.map((pillar) => <option key={pillar.id} value={pillar.id}>{pillar.label.toLowerCase()}</option>)}<option value="name">name</option></select></label>
+        </div>
+      )}
+      {list.length > 0 && !shown.length && <p className="empty">Nobody by that name yet.</p>}
+      {!list.length && !owner && <p className="empty">The first faces are being measured. Come back soon.</p>}
+      <ul className="star-grid">
+        {shown.map((item) => (
+          <li key={item.id}>
+            <button type="button" onClick={() => onOpen(item.id)}>
+              <img src={item.photo.front} alt="" loading="lazy" />
+              <span><b>{item.name}</b><small>{item.known_for}</small></span>
+              <strong>{scoreOf(item, order).toFixed(1)}</strong>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {list.length > 0 && <p className="small">Scores depend on the photo: a lens, a pose or makeup changes them. They are estimates of proportions, not opinions about anyone, and nobody shown here has endorsed this site.</p>}
+    </section>
+  )
+}
+
+function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; owner: boolean; onBack: () => void; onStart: () => void; onChanged: () => void }) {
+  const [asking, setAsking] = useState(false)
+  const [problem, setProblem] = useState('')
+  const { rating } = star
+  return (
+    <section className="page star">
+      <button type="button" className="text" onClick={onBack}>All celebrities</button>
+      <div className="star-top">
+        <div className="star-photos">
+          {(['front', 'side'] as const).map((view) => <figure key={view}><img src={star.photo[view]} alt={`${star.name}, ${view}`} /><figcaption>Photo: {star[`${view}_credit`]}</figcaption></figure>)}
+        </div>
+        <div className="star-text">
+          <h1>{star.name}</h1>
+          {star.known_for && <p className="lead">{star.known_for}</p>}
+          <p className="score"><strong>{rating.overall.toFixed(1)}</strong><span>out of 10, higher than about {rating.above}% of people</span></p>
+          <PillarRows pillars={rating.pillars} />
+          <p className="both">Front harmony <b>{rating.views.front?.toFixed(1) ?? 'n/a'}</b> Side harmony <b>{rating.views.side?.toFixed(1) ?? 'n/a'}</b></p>
+        </div>
+      </div>
+      <h2>Match with the average</h2>
+      <ul className="match">{GROUPS.filter(({ id }) => rating.groups[id] !== undefined).map(({ id, label }) => <li key={id}><span>{label}</span><span className="bar-track"><i style={{ width: `${rating.groups[id]}%` }} /></span><b>{rating.groups[id]}%</b></li>)}</ul>
+      <div className="row"><button type="button" className="primary big" onClick={onStart}>Measure my face</button>{star.source && <a href={star.source} rel="noopener">Where the photos are from</a>}</div>
+      <p className="small">Measured from these two photos. An estimate of proportions, not an opinion about the person, who has not endorsed this site.</p>
+      {owner && (asking
+        ? <div className="ask"><p>Remove {star.name}?</p><button type="button" className="remove" onClick={async () => { try { await deleteCelebrity(star.id); onChanged(); onBack() } catch (error) { setProblem((error as Error).message) } }}>Remove</button><button type="button" className="secondary" onClick={() => setAsking(false)}>Keep</button></div>
+        : <button type="button" className="text" onClick={() => setAsking(true)}>Remove from Celebrities</button>)}
+      {problem && <p className="notice" role="alert">{problem}</p>}
+    </section>
+  )
+}

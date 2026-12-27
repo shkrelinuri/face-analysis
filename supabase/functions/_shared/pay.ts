@@ -121,12 +121,24 @@ export async function webhook(request: Request, settings: Settings): Promise<Res
   return answer(settings, 500, { error: 'Not saved.' })
 }
 
+type Listed = { name: string }
+/** Deletes every saved photo of one person. Returns false when some could still be there. */
+async function deletePhotos(settings: Settings, person: string): Promise<boolean> {
+  const storage = (path: string, method: string, body: unknown) => fetch(`${settings.supabaseUrl}/storage/v1/object/${path}`, { method, headers: { ...admin(settings), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const list = await storage('list/reports', 'POST', { prefix: `${person}/`, limit: 1000 })
+  if (!list.ok) return false
+  const files = ((await list.json()) as Listed[]).flatMap(({ name }) => ['front.jpg', 'side.jpg', 'report.json'].map((file) => `${person}/${name}/${file}`))
+  return !files.length || (await storage('reports', 'DELETE', { prefixes: files })).ok
+}
+
 /** Deletes the account with everything saved in it. */
 export async function deleteAccount(request: Request, settings: Settings): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(settings) })
   if (request.method !== 'POST') return answer(settings, 405, { error: 'Use POST.' })
   const user = await whoIs(request, settings)
   if (!user) return answer(settings, 401, { error: 'Sign in first.' })
+  // Photos first. If that fails the account stays, so the person can try again.
+  if (!(await deletePhotos(settings, user.id))) return answer(settings, 502, { error: 'Your photos could not be deleted, so the account is still there. Try again in a minute.' })
   const response = await fetch(`${settings.supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(user.id)}`, { method: 'DELETE', headers: admin(settings) })
   return response.ok ? answer(settings, 200, { deleted: true }) : answer(settings, 502, { error: 'The account could not be deleted. Try again in a minute.' })
 }

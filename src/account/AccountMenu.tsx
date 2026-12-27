@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Account } from './account'
 
-/** Sign in, or the signed-in person with their results and sign-out. Always in the top right corner. */
+/** Sign in, or the signed-in person with their reports and sign-out. Always in the top right corner. */
 export function AccountMenu({ account, onResults }: { account: Account; onResults: () => void }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -25,7 +25,7 @@ export function AccountMenu({ account, onResults }: { account: Account; onResult
       {open && (
         <div className="menu">
           <p><b>{name}</b><span>{account.user.email}</span></p>
-          <button type="button" onClick={() => pick(onResults)}>My results</button>
+          <button type="button" onClick={() => pick(onResults)}>My reports</button>
           <button type="button" onClick={() => pick(() => void account.signOut())}>Sign out</button>
         </div>
       )}

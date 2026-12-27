@@ -5,11 +5,13 @@ The site works without any of this, and then everything is open. To turn it on y
 ## 1. Database
 
 1. Create a project on supabase.com.
-2. Run `supabase/migrations/20261227180000_accounts.sql` in the SQL editor, or `npx supabase db push`.
+2. Run the files in `supabase/migrations` in order in the SQL editor, or `npx supabase db push`.
 3. Under Authentication, turn on Google and enter the client ID and secret from Google Cloud. In Google Cloud, add the callback address that Supabase shows.
 4. Under Authentication, URL configuration, set the site URL and add `https://YOUR-SITE/facescore/?signin=1` to the redirect URLs.
 
 Sign-in works from here on, and saving is free. The sign-in button appears by itself once Google is on.
+
+To add celebrities, make your own Google address an owner with `insert into public.owners values ('you@example.com');` in the SQL editor. After signing in, the form is at the end of every report.
 
 ## 2. Payments
 
@@ -37,5 +39,5 @@ Build with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for accounts.
 
 ```sh
 npm test
-psql -f tests/database/setup.sql -f supabase/migrations/20261227180000_accounts.sql -f tests/database/access.sql
+psql -f tests/database/setup.sql -f supabase/migrations/20261227180000_accounts.sql -f supabase/migrations/20261227200000_reports_and_celebrities.sql -f tests/database/access.sql -f tests/database/reports.sql
 ```

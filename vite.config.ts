@@ -9,7 +9,7 @@ export default defineConfig(({ mode, command }) => {
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' blob: data:",
+    `img-src 'self' blob: data: ${env.VITE_SUPABASE_URL ?? ''}`.trim(),
     `connect-src 'self' ${services}`.trim(),
     "object-src 'none'",
     "base-uri 'none'",

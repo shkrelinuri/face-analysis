@@ -12,7 +12,7 @@ export function Radar({ groups, chosen, onChoose }: { groups: Partial<Record<Gro
     <svg className="radar" viewBox="-204 -138 408 276" role="group" aria-label="Harmony by category">
       {[0.25, 0.5, 0.75, 1].map((share) => <polygon key={share} className="ring" points={ring(share)} />)}
       {GROUPS.map((_, index) => { const [x, y] = radarPoint(index, 1, 100); return <line key={index} className="ring" x2={x} y2={y} /> })}
-      <polygon className="typical" points={ring(0.82)} />
+      <polygon className="typical" points={ring(0.77)} />
       <polygon className="shape" points={GROUPS.map(({ id }, index) => radarPoint(index, (groups[id] ?? 0) / 100, 100).join(',')).join(' ')} />
       {GROUPS.map(({ id, label }, index) => {
         const [x, y] = radarPoint(index, index ? 1.1 : 1.17, 100)
@@ -23,7 +23,7 @@ export function Radar({ groups, chosen, onChoose }: { groups: Partial<Record<Gro
             <circle className="corner-dot" cx={dx} cy={dy} r="4" />
             <rect x={anchor === 'middle' ? x - 48 : anchor === 'start' ? x - 6 : x - 90} y={y - 22} width="96" height="38" fill="transparent" />
             <text x={x} y={y - 6} textAnchor={anchor}>{label}</text>
-            <text className="number" x={x} y={y + 11} textAnchor={anchor}>{groups[id] ?? 'n/a'}</text>
+            <text className="number" x={x} y={y + 11} textAnchor={anchor}>{groups[id] === undefined ? 'n/a' : `${groups[id]}%`}</text>
           </g>
         )
       })}

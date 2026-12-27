@@ -4,8 +4,8 @@ import { paymentsOn, type Account } from './account'
 const WORD = 'DELETE'
 const WAIT = 5
 
-/** Three steps, so nobody loses their results by one wrong tap. */
-export function DeleteAccount({ account, count, onDownload, onDeleted, onClose }: { account: Account; count: number; onDownload: () => void; onDeleted: () => void; onClose: () => void }) {
+/** Three steps, so nobody loses their reports by one wrong tap. */
+export function DeleteAccount({ account, count, photos, onDownload, onDeleted, onClose }: { account: Account; count: number; photos: boolean; onDownload: () => void; onDeleted: () => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [step, setStep] = useState(1)
   const [typed, setTyped] = useState('')
@@ -34,11 +34,11 @@ export function DeleteAccount({ account, count, onDownload, onDeleted, onClose }
           <h2 id="delete-title">Delete your account?</h2>
           <p>This removes {account.user?.email} from FaceScore, with:</p>
           <ul>
-            <li>{count === 0 ? 'No saved results, you have none' : count === 1 ? 'Your 1 saved result' : `All ${count} saved results`}</li>
+            <li>{count === 0 ? 'No saved reports, you have none' : count === 1 ? 'Your 1 saved report' : `All ${count} saved reports`}{photos && ', with every photo in them'}</li>
             {paymentsOn && account.pass && <li>Your full report access. You would have to pay again</li>}
             <li>Your sign-in. Your Google account itself is not touched</li>
           </ul>
-          {count > 0 && <button type="button" className="secondary" onClick={onDownload}>Download my results first</button>}
+          {count > 0 && <button type="button" className="secondary" onClick={onDownload}>Download my numbers first</button>}
           {keep}
           <button type="button" className="text" onClick={() => setStep(2)}>Go on with deleting</button>
         </>
@@ -55,7 +55,7 @@ export function DeleteAccount({ account, count, onDownload, onDeleted, onClose }
       {step === 3 && (
         <>
           <h2 id="delete-title">Last check</h2>
-          <p>When you press the red button, your account{count > 0 && ` and ${count === 1 ? 'your result' : `${count} results`}`} are gone for good.</p>
+          <p>When you press the red button, your account{count > 0 && ` and ${count === 1 ? 'your report' : `${count} reports`}`} are gone for good.</p>
           <button type="button" className="remove" disabled={left > 0 || busy} onClick={remove}>{busy ? 'Deleting your account' : left ? `Delete my account (${left})` : 'Delete my account'}</button>
           {keep}
         </>

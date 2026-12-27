@@ -1,8 +1,8 @@
 # FaceScore
 
-Measures a face from a front and a side photo, takes 74 measurements of the face and skull, compares them with published studies, and gives a score for the front, one for the side and one for both. Everything runs in the browser, so photos are never uploaded.
+Measures a face from a front and a side photo, takes 74 measurements of the face and skull, compares them with published studies, and gives a score out of 10 with four pillars behind it. Everything runs in the browser, and photos stay on the device unless a signed-in person saves them.
 
-**[Try it in your browser](https://shkrelinuri.github.io/facescore/)** (sample result included)
+**[Try it in your browser](https://shkrelinuri.github.io/facescore/)**
 
 ![Result with measurements from the front and the side](docs/report.webp)
 
@@ -26,11 +26,24 @@ Twenty-two are shown but not scored, because I found no average that fits how th
 2. **Front points:** [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) reads the face five more times, slightly zoomed and turned, and the readings are averaged. A hair model finds the hairline and a person model finds the neck.
 3. **Side points:** face models fail at a full side view, so `src/face/profile.ts` traces the outline of the head and finds the nose, lips, chin, throat, crown and back of the head on it. The hair tells which way the head looks.
 4. **Check:** every point can be dragged, with a magnifier. Points the models only guess, such as the ear and the skull under the hair, are scored only once the person has confirmed them.
-5. **Score:** each value is turned into standard deviations from the average for men or women. The average scores 100, one deviation 78, two 37. The skull is measured as if the head were level, even in a tilted photo.
+5. **Compare:** each value is turned into standard deviations from the average for men or women. The skull is measured as if the head were level, even in a tilted photo.
 6. **Hair:** `src/face/hair.ts` compares the hairline at the temples and in the middle, and checks for hair along the top and back of the skull. The person can correct it.
-7. **Report:** each photo gets its own score, in which every category counts the same. The front score is 75% face shape, 15% skin and 10% hair. The side score is shape only. The overall score is 65% front and 35% side, a choice made for this app. The report lists what lifts and what lowers the score, in points.
+7. **Score:** `src/face/pillars.ts` builds four pillars from 0 to 10, where 5 is the average person:
 
-The report also shows each half of the face mirrored into a whole one. The result can be saved as a picture (with the eyes covered or no photo), a PDF or a table. Signed-in people can save results, see their score over time, compare two results and download them all.
+| Pillar | Weight | What it uses |
+| --- | --- | --- |
+| Harmony | 40% | how close all 52 scored values are to the average, 65% front and 35% side |
+| Features | 25% | skin marks, hair, left-right difference |
+| Angularity | 20% | jaw width and angle, face height to jaw width, chin projection, line under the chin |
+| Dimorphism | 15% | the values where adult men and women differ by at least 0.3 standard deviations |
+
+The overall score is a weighted geometric mean, so a weak pillar pulls it down more than a strong one lifts it. The share of people below a score comes from simulated people based on the studies.
+
+## Accounts
+
+Signing in is optional. A saved report holds the numbers, and with the photos also a small copy of both and their points, so it opens again exactly as it was. Photos sit in a private Supabase bucket behind row level security, and are deleted with the report or the account. Reports are scored again from their values when they are read, so old and new ones stay comparable.
+
+The Celebrities pages are filled by the site owner from the report screen, with a credit and license for each photo.
 
 ## Where the averages come from
 
@@ -54,9 +67,9 @@ Some studies give lengths but no ratio. Those ratios and their spread are estima
 - The Army measured around the neck. The app works out a width from that as if the neck were round, and uses a wider spread to allow for it.
 - Hair adds to the skull, so thick hair makes it look bigger. The skull points should sit where the bone is.
 - The hair stage is an estimate. A shaved head looks the same as a bald one, and a fringe hides the hairline.
-- The weights, and the skin and hair scales, were chosen for this app.
+- The weights were chosen for this app. The skin, hair and symmetry scales were set on about 30 test photos, because no study gives an average for them.
 - Close selfies distort a face. Photos from about 2 meters work best.
-- The front photo needs WebGL. Without it, only the sample works. If the side outline can't be read, the points are placed by hand.
+- The front photo needs WebGL. If the side outline can't be read, the points are placed by hand.
 
 ## Privacy
 
@@ -80,7 +93,7 @@ npm run build   # static site in dist/
 
 ## Accounts and payments
 
-People can sign in with Google and save results in Supabase. Only numbers are saved, never photos or points. Payments through Polar are built but off. `docs/accounts.md` has the setup for both, and without it the site works with everything open.
+People can sign in with Google and save reports in Supabase. Payments through Polar are built but off. `docs/accounts.md` has the setup for both, and without it the site works with everything open.
 
 - `supabase/migrations`: tables with row level security, tested in `tests/database`
 - `supabase/functions`: opens the payment page, and confirms payments from signed messages
@@ -100,4 +113,4 @@ The API checks the session, accepts one image up to 8 MB, limits requests, and k
 
 The Capacitor project is in `android/`. Run `npm run mobile:sync` after web changes, then open it with `npm run mobile:android`.
 
-The man in the sample is computer-generated, not a real person.
+The man on the front page is computer-generated, not a real person.

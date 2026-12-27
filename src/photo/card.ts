@@ -1,4 +1,5 @@
-import { GROUPS, type Rating } from '../face/measure'
+import { GROUPS } from '../face/measure'
+import { PILLARS, type Rating } from '../face/pillars'
 import { openImage } from '../analysis/detect'
 import { radarPoint } from '../components/Radar'
 import type { Box } from './photo'
@@ -45,15 +46,15 @@ export async function drawCard({ rating, photo, hideEyes }: Card): Promise<Blob>
 
   const column = photo ? 570 : 60
   text('Overall score', column, 104, 38, 500, SOFT)
-  text(String(rating.overall), column - 8, 312, 236, 740)
-  text('out of 100', column, 362, 34, 500, SOFT)
-  const parts: [string, number | undefined][] = [['Front', rating.front], ['Side', rating.side], ['Skin clearness', rating.skin], ['Hair', rating.hair]]
-  parts.forEach(([label, score], index) => {
+  text(rating.overall.toFixed(1), column - 8, 300, 216, 740)
+  text(`out of 10, higher than about ${rating.above}%`, column, 352, 28, 500, SOFT)
+  PILLARS.forEach(({ id, label }, index) => {
     const y = 444 + index * 62
+    const score = rating.pillars[id]
     context.fillStyle = '#6b7df5'
     context.fillRect(column, y - 43, 1020 - column, 2)
     text(label, column, y, 34)
-    text(score === undefined ? 'not scored' : String(score), 1020, y, score === undefined ? 30 : 40, 700, INK, 'right')
+    text(score === undefined ? 'n/a' : score.toFixed(1), 1020, y, 40, 700, INK, 'right')
   })
 
   context.save()
@@ -77,7 +78,7 @@ export async function drawCard({ rating, photo, hideEyes }: Card): Promise<Blob>
     const align = Math.abs(x) < 5 ? 'center' : x > 0 ? 'left' : 'right'
     const [tx, ty] = [x + Math.sign(Math.round(x)) * 18, Math.abs(x) < 5 ? (y < 0 ? y - 54 : y + 40) : y]
     text(label, tx, ty, 30, 500, SOFT, align)
-    text(String(rating.groups[id] ?? 'n/a'), tx, ty + 36, 36, 720, INK, align)
+    text(rating.groups[id] === undefined ? 'n/a' : `${rating.groups[id]}%`, tx, ty + 36, 36, 720, INK, align)
   })
   context.restore()
   text('FaceScore', 60, 1312, 34, 720)

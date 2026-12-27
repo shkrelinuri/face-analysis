@@ -24,6 +24,21 @@ export async function openPhoto(file: Blob): Promise<Photo> {
   }
 }
 
+/** A smaller copy for saving. `scale` moves the points along with it. */
+export async function shrink({ url, width, height }: Photo, side = 1400, most = 700_000): Promise<{ blob: Blob; width: number; height: number; scale: number }> {
+  const image = await openImage(url)
+  const scale = Math.min(1, side / Math.max(width, height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(width * scale)
+  canvas.height = Math.round(height * scale)
+  canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
+  for (const quality of [0.86, 0.75, 0.6, 0.45]) {
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
+    if (blob && blob.size < most) return { blob, width: canvas.width, height: canvas.height, scale }
+  }
+  throw new Error('The photo is too large to save. Try a smaller one.')
+}
+
 const RATIO = 4 / 5
 
 /** The part of the photo to show, so a small face in a big photo still fills the canvas. */

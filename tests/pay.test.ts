@@ -98,8 +98,19 @@ test('a purchase that was not saved asks Polar to try again', async () => {
   assert.equal((await webhook(event('order.paid', {}), settings)).status, 200)
 })
 
-test('people can only delete their own account', async () => {
-  const calls = serve({ 'https://db.test/auth/v1/user': [200, { id: USER }], 'https://db.test/auth/v1/admin': [200, {}] })
+test('people can only delete their own account, photos first', async () => {
+  const all = {
+    'https://db.test/auth/v1/user': [200, { id: USER }], 'https://db.test/auth/v1/admin': [200, {}],
+    'https://db.test/storage/v1/object/list/reports': [200, [{ name: 'scan-1' }]], 'https://db.test/storage/v1/object/reports': [200, []],
+  } satisfies Parameters<typeof serve>[0]
+  const calls = serve(all)
   assert.equal((await deleteAccount(post(signedIn, JSON.stringify({ id: 'someone-else' })), settings)).status, 200)
-  assert.equal(calls[1].url, `https://db.test/auth/v1/admin/users/${USER}`)
+  assert.deepEqual(calls.map(({ url }) => url.replace('https://db.test', '')), ['/auth/v1/user', '/storage/v1/object/list/reports', '/storage/v1/object/reports', `/auth/v1/admin/users/${USER}`])
+  assert.deepEqual((calls[2].body as { prefixes: string[] }).prefixes, ['front.jpg', 'side.jpg', 'report.json'].map((file) => `${USER}/scan-1/${file}`))
+})
+
+test('the account stays when its photos could not be deleted', async () => {
+  const calls = serve({ 'https://db.test/auth/v1/user': [200, { id: USER }], 'https://db.test/storage/v1/object/list/reports': [500, {}] })
+  assert.equal((await deleteAccount(post(signedIn, '{}'), settings)).status, 502)
+  assert.equal(calls.length, 2)
 })

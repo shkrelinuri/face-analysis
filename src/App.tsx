@@ -2,27 +2,37 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AccountMenu } from './account/AccountMenu'
 import { PassDialog } from './account/PassDialog'
 import { Scans } from './account/Scans'
-import { accountsOn, paymentsOn, useAccount } from './account/account'
-import { analyzeFront, analyzeSide, openImage, type Detection, type FrontResult } from './analysis/detect'
+import { accountsOn, loadCelebrities, openReport, paymentsOn, useAccount, type Celebrity, type Scan } from './account/account'
+import { analyzeFront, analyzeSide, type Detection, type FrontResult } from './analysis/detect'
 import { Camera } from './components/Camera'
 import { Landing } from './components/Landing'
 import { PhotoCanvas } from './components/PhotoCanvas'
 import { PointStep } from './components/PointStep'
 import { Result } from './components/Result'
-import { NORWOOD, measure, rate, type Point, type Points, type Reference, type View } from './face/measure'
+import { measure, type Point, type Points, type Reference, type View } from './face/measure'
+import { rate } from './face/pillars'
 import type { Facing } from './face/profile'
 import { FRONT_POINTS, SIDE_POINTS, frontPoints } from './face/points'
 import { hairStage, type SideHair } from './face/hair'
-import { skinScore } from './face/skin'
+import { Celebrities } from './pages/Celebrities'
+import { Method } from './pages/Method'
 import { cropTo, openPhoto, type Box, type Photo } from './photo/photo'
 
 const SAMPLE = { front: './samples/front.jpg', side: './samples/side.jpg', frontPoints: './samples/front-points.json', sidePoints: './samples/side-points.json', width: 900, height: 1125 }
-/** What the hair model reads on the side picture of the sample. */
-const SAMPLE_HAIR: SideHair = { top: 1, back: 1 }
 // The written feedback needs its own server, so it only appears when that is set up.
 const WrittenReport = import.meta.env.VITE_API_URL ? lazy(() => import('./report/WrittenReport')) : null
 
-type Step = 'home' | 'photos' | 'front' | 'side' | 'report' | 'scans'
+type Page = 'home' | 'method' | 'stars' | 'scans'
+type Step = Page | 'photos' | 'front' | 'side' | 'report'
+/** Pages have their own address, so links and the back button work. The photo steps share one, because photos are not in it. */
+const ADDRESS: Record<Page, string> = { home: '', method: '#/how-it-scores', stars: '#/celebrities', scans: '#/reports' }
+const MEASURE = '#/measure'
+const isPage = (step: Step): step is Page => step in ADDRESS
+function readAddress(): { step: Step; star?: string } {
+  const [, page, star] = window.location.hash.split('/')
+  if (page === 'celebrities') return { step: 'stars', star }
+  return { step: page === 'how-it-scores' ? 'method' : page === 'reports' ? 'scans' : page === 'measure' ? 'photos' : 'home' }
+}
 /** `hidden` holds the points the person can't see, so nothing that needs them is scored. */
 type Side = Photo & { crop: Box; points: Points; found: Points; hidden: string[]; /** Points the person has confirmed. */ seen: string[] }
 type Front = Side & { result: FrontResult; file?: File }
@@ -81,7 +91,11 @@ const returned = ['signin', 'paid'].find((mark) => new URLSearchParams(window.lo
 export default function App() {
   const account = useAccount()
   const [theme, setTheme] = useState(initialTheme)
-  const [step, setStep] = useState<Step>('home')
+  const [step, setStep] = useState<Step>(() => readAddress().step)
+  const [star, setStar] = useState(() => readAddress().star)
+  const [stars, setStars] = useState<Celebrity[]>([])
+  /** The name of a saved report that was opened again. */
+  const [opened, setOpened] = useState<string>()
   const [reference, setReference] = useState<Reference>('male')
   const [adult, setAdult] = useState(false)
   const [front, setFront] = useState<Front | null>(null)
@@ -89,8 +103,7 @@ export default function App() {
   /** Undefined means: use what the photos show. */
   const [hair, setHair] = useState<number | null | undefined>(undefined)
   const [demo, setDemo] = useState<Sample | null>(null)
-  const [sample, setSample] = useState(false)
-  const [busy, setBusy] = useState<View | 'sample' | null>(null)
+  const [busy, setBusy] = useState<View | 'report' | null>(null)
   const [notice, setNotice] = useState('')
   const [camera, setCamera] = useState<View | null>(null)
   const [passOpen, setPassOpen] = useState(false)
@@ -98,6 +111,19 @@ export default function App() {
 
   useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
   useEffect(() => { void loadSample().then(setDemo) }, [])
+  const findStars = useCallback(() => { loadCelebrities().then(setStars).catch(() => {}) }, [])
+  useEffect(findStars, [findStars])
+  useEffect(() => {
+    const follow = () => {
+      const next = readAddress()
+      setStar(next.star)
+      // Going back to the photo steps returns to where the person was, if the photos are still there.
+      setStep((current) => (next.step === 'photos' ? (isPage(current) ? 'photos' : current) : next.step))
+      window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+    }
+    window.addEventListener('popstate', follow)
+    return () => window.removeEventListener('popstate', follow)
+  }, [])
 
   const switchTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark'
@@ -105,13 +131,16 @@ export default function App() {
     try { window.localStorage.setItem('facescore-theme', next) } catch { /* storage can be blocked */ }
   }
 
-  const go = (next: Step) => {
+  const go = (next: Step, id?: string) => {
+    const address = isPage(next) ? ADDRESS[next] + (id ? `/${id}` : '') : MEASURE
+    if (window.location.hash !== address) window.history.pushState(null, '', address || window.location.pathname)
     setStep(next)
+    setStar(id)
     setNotice('')
     window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'instant' }))
   }
 
-  const attempt = async (what: View | 'sample', work: () => Promise<void>) => {
+  const attempt = async (what: View | 'report', work: () => Promise<void>) => {
     setBusy(what)
     setNotice('')
     // Let the busy text show before the model takes over the page.
@@ -156,19 +185,19 @@ export default function App() {
     setFront(null)
     setSide(null)
     setHair(undefined)
-    setSample(false)
+    setOpened(undefined)
   }
-  const start = () => { if (sample) clear(); go('photos') }
+  const start = () => { if (opened !== undefined) clear(); go('photos') }
 
-  const showSample = () => attempt('sample', async () => {
-    const { detection, front: face, side: profile } = demo ?? await loadSample()
-    const [result] = await Promise.all([analyzeFront(SAMPLE.front, async () => detection), openImage(SAMPLE.side)])
+  const openSaved = (scan: Scan) => attempt('report', async () => {
+    const report = await openReport(scan.id)
     clear()
-    setFront({ ...face, found: face.points, hidden: [], seen: CHECK.front, result })
-    setSide({ ...profile, found: profile.points, hidden: [], seen: CHECK.side, hair: SAMPLE_HAIR })
-    setHair(undefined)
-    setReference('male')
-    setSample(true)
+    setFront({ ...report.front, crop: cropFront(report.front.points, report.front) })
+    setSide({ ...report.side, crop: cropSide(report.side.points, report.side) })
+    setHair(report.hair)
+    setReference(report.reference)
+    setAdult(true)
+    setOpened(scan.label || new Date(scan.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }))
     go('report')
   })
 
@@ -195,7 +224,8 @@ export default function App() {
     const measured = [...measure('front', front.points, reference, readings, unsure('front', front)), ...measure('side', side.points, reference, [], unsure('side', side))]
     const seen = hairStage(result.hair, side.hair)
     const stage = hair === undefined ? seen.stage : hair
-    return { measured, seen, stage, rating: rate(measured, result.skin && skinScore(result.skin.marks), reference === 'male' && stage !== null ? NORWOOD[stage].score : undefined) }
+    const extras = { marks: result.skin?.marks, hair: reference === 'male' && stage !== null ? stage : undefined, asymmetry: result.asymmetry }
+    return { measured, seen, stage, extras, rating: rate(measured, reference, extras) }
   }, [front, side, complete, reference, hair])
   const mesh = useMemo(() => front?.result.landmarks.map((point) => ({ x: point.x * front.width, y: point.y * front.height })), [front])
 
@@ -213,7 +243,7 @@ export default function App() {
   const canvasPhoto = (photo: Side | null, view: View) => photo ? { ...photo, points: INFO[view].filter((item) => photo.points[item.id]).map((item) => photo.points[item.id]) } : undefined
   const todo = !front ? 'Add your front photo.' : !side ? 'Now add your side photo.' : !adult ? 'Tick the box about age and consent.' : ''
   const steps: [Step, string, boolean][] = [['photos', 'Photos', true], ['front', 'Front points', Boolean(front && side && adult)], ['side', 'Side points', Boolean(front && side && adult)], ['report', 'Report', complete && adult]]
-  const inFlow = steps.some(([id]) => id === step) && !sample
+  const inFlow = steps.some(([id]) => id === step)
 
   const pointStep = (view: View) => {
     const photo = view === 'front' ? front : side
@@ -257,7 +287,13 @@ export default function App() {
           </nav>
         )}
         <nav className="links">
-          {step === 'home' && <a href="#method">How it scores</a>}
+          {!inFlow && (
+            <div className="pages">
+              <button type="button" aria-current={step === 'method' ? 'page' : undefined} onClick={() => go('method')}>How it scores</button>
+              {(stars.length > 0 || account.owner) && <button type="button" aria-current={step === 'stars' ? 'page' : undefined} onClick={() => go('stars')}>Celebrities</button>}
+              {account.user && <button type="button" aria-current={step === 'scans' ? 'page' : undefined} onClick={() => go('scans')}>My reports</button>}
+            </div>
+          )}
           <button type="button" className="theme" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} onClick={switchTheme}>
             <svg viewBox="0 0 24 24" aria-hidden="true">{theme === 'dark' ? <><circle cx="12" cy="12" r="4.4" /><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3 7 7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7" /></> : <path d="M20 14.2A8.2 8.2 0 0 1 9.8 4 8.2 8.2 0 1 0 20 14.2Z" />}</svg>
           </button>
@@ -266,13 +302,15 @@ export default function App() {
       </div></header>
 
       <main>
-        {step === 'home' && <><Landing sample={demo} measured={demo?.measured ?? []} busy={busy === 'sample'} onStart={start} onSample={showSample} />{notice && <p className="page notice" role="alert">{notice}</p>}</>}
+        {step === 'home' && <Landing sample={demo} measured={demo?.measured ?? []} stars={stars} onStart={start} onMethod={() => go('method')} onStars={(id) => go('stars', id)} />}
+        {step === 'method' && <Method onStart={start} />}
+        {step === 'stars' && <Celebrities list={stars} id={star} owner={account.owner} onOpen={(id) => go('stars', id)} onStart={start} onChanged={findStars} />}
 
         {step === 'photos' && (
           <section className="photos">
             <div className="photos-text">
               <h1>Add both photos</h1>
-              <p className="lead">Stand about 2 meters from the camera and zoom in. A close selfie makes the nose look wider and the skull smaller.</p>
+              <p className="lead">A close selfie makes the nose look wider and the skull smaller, so the photo decides how fair the score is.</p>
               <fieldset className="segment">
                 <legend>Compare with</legend>
                 <label><input type="radio" name="reference" checked={reference === 'male'} onChange={() => setReference('male')} />Men</label>
@@ -291,7 +329,13 @@ export default function App() {
                 ))}
               </div>
               {notice && <p className="notice" role="alert">{notice}</p>}
-              <p className="small">Click or tap a canvas, drop a photo on it, or paste one. For the hairline and skull, brush the hair back and keep it flat.</p>
+              <ul className="tips">
+                <li><b>Distance</b>Stand 2 meters away and use the back camera at 2x zoom.</li>
+                <li><b>Level</b>Camera at eye height, head straight, chin not lowered.</li>
+                <li><b>Light</b>Face a window. No lamp from above, no filter, no portrait mode.</li>
+                <li><b>Face</b>Lips closed, glasses off, hair brushed back, neck visible.</li>
+              </ul>
+              <p className="small">Click or tap a canvas, drop a photo on it, or paste one.</p>
             </div>
           </section>
         )}
@@ -307,25 +351,30 @@ export default function App() {
               photos={{ front: { ...front, mesh }, side }}
               asymmetry={front.result.asymmetry}
               skin={front.result.skin}
-              hair={{ seen: outcome.seen, stage: outcome.stage, corrected: hair !== undefined && !sample }}
+              hair={{ seen: outcome.seen, stage: outcome.stage, corrected: hair !== undefined }}
               onHair={setHair}
               reference={reference}
               onReference={setReference}
               onFix={(view, point) => { update(view, (value) => ({ ...value, hidden: value.hidden.filter((id) => id !== point) })); go(view) }}
-              sample={sample}
+              opened={opened}
+              extras={outcome.extras}
+              report={{ reference, hair, front, side }}
               account={account}
               onPass={() => setPassOpen(true)}
               onResults={() => go('scans')}
+              onCelebrities={() => { findStars(); go('stars') }}
             />
             {WrittenReport && front.file && <Suspense fallback={null}><WrittenReport file={front.file} /></Suspense>}
             <div className="page row after">
-              {!sample && <button type="button" className="secondary" onClick={() => go('front')}>Edit the points</button>}
-              <button type="button" className={sample ? 'primary' : 'secondary'} onClick={() => { clear(); go('photos') }}>{sample ? 'Measure my face' : 'Use new photos'}</button>
+              <button type="button" className="secondary" onClick={() => go('front')}>Edit the points</button>
+              {opened !== undefined && <button type="button" className="secondary" onClick={() => go('scans')}>Back to my reports</button>}
+              <button type="button" className="secondary" onClick={() => { clear(); go('photos') }}>Use new photos</button>
             </div>
           </>
         )}
 
-        {step === 'scans' && (account.user ? <Scans account={account} onNew={start} onDeleted={() => setDeleted(true)} /> : <section className="page back"><h1>{deleted ? 'Your account is deleted' : 'You are signed out'}</h1><p className="lead">{deleted ? 'Your sign-in and all saved results are gone. You can still measure your face without an account.' : 'Your saved results are safe. Sign in again to see them.'}</p><div className="row"><button type="button" className="primary" onClick={() => go('home')}>Back to the start</button></div></section>)}
+        {step === 'scans' && notice && <p className="page notice" role="alert">{notice}</p>}
+        {step === 'scans' && (account.user ? <Scans account={account} busy={busy !== null} onOpen={openSaved} onNew={() => { clear(); go('photos') }} onDeleted={() => setDeleted(true)} /> : <section className="page back"><h1>{deleted ? 'Your account is deleted' : 'You are signed out'}</h1><p className="lead">{deleted ? 'Your sign-in and all saved reports with their photos are gone. You can still measure your face without an account.' : 'Your saved reports are safe. Sign in again to see them.'}</p><div className="row"><button type="button" className="primary" onClick={() => go('home')}>Back to the start</button></div></section>)}
       </main>
 
       {camera && <Camera view={camera} onPhoto={onCameraPhoto} onClose={() => setCamera(null)} />}

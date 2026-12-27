@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { DEFINITIONS, FRONT_SHARE, GROUPS, VIEW_SHARE, SOURCES, type Group, type Measured, type View } from '../face/measure'
-import { FREE_GROUPS, PRICE, accountsOn, paymentsOn } from '../account/account'
+import { DEFINITIONS, GROUPS, type Group, type Measured, type View } from '../face/measure'
+import { PILLARS, together, type Pillar } from '../face/pillars'
+import { FREE_GROUPS, PRICE, accountsOn, paymentsOn, type Celebrity } from '../account/account'
 import { HeroFaces } from './HeroFaces'
 import { Viewer, type Shown } from './Viewer'
 
-type Props = { sample: Record<View, Shown> | null; measured: Measured[]; busy: boolean; onStart: () => void; onSample: () => void }
+type Props = { sample: Record<View, Shown> | null; measured: Measured[]; stars: Celebrity[]; onStart: () => void; onMethod: () => void; onStars: (id?: string) => void }
 
 const SCORED = DEFINITIONS.filter((item) => item.norm).length
 const TOUR: Record<View, string[]> = { front: ['eyeSpacing', 'jawWidth', 'neckToFace', 'mouthWidth', 'middleThird'], side: ['jawAngle', 'skullHeight', 'nasofrontal', 'behindEar', 'convexity'] }
@@ -19,7 +20,7 @@ const COVERS: Record<Group, string> = {
 }
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export function Landing({ sample, measured, busy, onStart, onSample }: Props) {
+export function Landing({ sample, measured, stars, onStart, onMethod, onStars }: Props) {
   const [step, setStep] = useState(0)
   const [group, setGroup] = useState<Group>('head')
   const [pick, setPick] = useState<string | null>(null)
@@ -32,18 +33,19 @@ export function Landing({ sample, measured, busy, onStart, onSample }: Props) {
   const tour = (view: View) => find(TOUR[view][step % TOUR[view].length])
   const inGroup = measured.filter((item) => item.group === group)
   const shown = inGroup.find((item) => item.id === pick) ?? inGroup[0]
+  const best = [...stars].sort((a, b) => b.rating.overall - a.rating.overall).slice(0, 4)
 
   return (
     <>
       <section className="hero">
         <div className="hero-text">
           <h1>Your face and skull, measured</h1>
-          <p className="lead">Add a front and a side photo. FaceScore takes {DEFINITIONS.length} measurements, compares {SCORED} of them with published studies, and shows you what lifts your score and what lowers it.</p>
+          <p className="lead">Add a front and a side photo. You get one score out of 10, four pillars behind it, and {DEFINITIONS.length} measurements that show exactly why.</p>
           <div className="row">
             <button type="button" className="primary big" onClick={onStart}>Measure my face</button>
-            <button type="button" className="secondary big" disabled={busy} onClick={onSample}>{busy ? 'Opening the sample' : 'See a sample report'}</button>
+            <button type="button" className="secondary big" onClick={() => document.getElementById('pillars')?.scrollIntoView()}>See the four pillars</button>
           </div>
-          <p className="promise">Your photos never leave your device.</p>
+          <p className="promise">Photos stay on your device unless you save them.</p>
         </div>
         <div className="hero-faces">
           <div className="hero-notes">{(['front', 'side'] as const).map((view) => { const item = tour(view); return <p key={view}>{item && <><b>{item.label} {item.text}</b><span>average {item.average}</span></>}</p> })}</div>
@@ -51,18 +53,18 @@ export function Landing({ sample, measured, busy, onStart, onSample }: Props) {
         </div>
       </section>
 
-      <section className="page how">
-        <h2>How it works</h2>
-        <ol>
-          <li><h3>Add both photos</h3><p>One from the front, one exactly from the side. Upload them, paste them or use the camera.</p></li>
-          <li><h3>Check the points</h3><p>The points are placed for you. Drag any that are off, and confirm the few that are hard to see.</p></li>
-          <li><h3>Read your report</h3><p>Seven categories, every value with its average and its study, sorted by what matters most to your score.</p></li>
-        </ol>
-      </section>
+      <Pillars onMethod={onMethod} />
+
+      {best.length > 0 && (
+        <section className="page">
+          <div className="head-row"><h2>Celebrities, measured</h2><button type="button" className="secondary" onClick={() => onStars()}>See all {stars.length}</button></div>
+          <ul className="star-grid">{best.map((star) => <li key={star.id}><button type="button" onClick={() => onStars(star.id)}><img src={star.photo.front} alt="" loading="lazy" /><span><b>{star.name}</b><small>{star.known_for}</small></span><strong>{star.rating.overall.toFixed(1)}</strong></button></li>)}</ul>
+        </section>
+      )}
 
       <section className="page covers" aria-labelledby="covers">
         <div>
-          <h2 id="covers">What it measures</h2>
+          <h2 id="covers">{DEFINITIONS.length} measurements, {SCORED} compared with studies</h2>
           <ul>
             {GROUPS.map(({ id, label }) => (
               <li key={id}>
@@ -78,39 +80,52 @@ export function Landing({ sample, measured, busy, onStart, onSample }: Props) {
         </figure>
       </section>
 
+      <section className="page how">
+        <h2>How it works</h2>
+        <ol>
+          <li><h3>Add both photos</h3><p>One from the front, one exactly from the side. Upload them, paste them or use the camera.</p></li>
+          <li><h3>Check the points</h3><p>The points are placed for you. Drag any that are off, and confirm the few that are hard to see.</p></li>
+          <li><h3>Read and keep your report</h3><p>See what lifts and lowers your score. {accountsOn ? 'Save the report with its photos, open it again later and follow your progress.' : 'Save it as a picture or a PDF.'}</p></li>
+        </ol>
+      </section>
+
       <section className="page price" id="price">
         <h2>{paymentsOn ? `Free to try, ${PRICE} for everything` : 'Everything is free right now'}</h2>
         {paymentsOn ? (
           <div className="plans">
-            <div><h3>Free</h3><p>No account needed.</p><ul className="ticks"><li>Overall score and all seven category scores</li><li>{DEFINITIONS.filter((item) => FREE_GROUPS.includes(item.group)).length} measurements of proportions, eyes and brows</li><li>Three things that lift your score and three that lower it</li></ul><button type="button" className="secondary" onClick={onStart}>Measure my face</button></div>
-            <div className="best"><h3>Full report, {PRICE} once</h3><p>One payment, no subscription.</p><ul className="ticks"><li>All {DEFINITIONS.length} measurements</li><li>Everything that lifts and lowers your score</li><li>Saved results to compare over time</li></ul><button type="button" className="primary" onClick={onStart}>Start with your photos</button></div>
+            <div><h3>Free</h3><p>No account needed.</p><ul className="ticks"><li>Overall score and all four pillar scores</li><li>{DEFINITIONS.filter((item) => FREE_GROUPS.includes(item.group)).length} measurements of proportions, eyes and brows</li><li>Three things that lift your score and three that lower it</li></ul><button type="button" className="secondary" onClick={onStart}>Measure my face</button></div>
+            <div className="best"><h3>Full report, {PRICE} once</h3><p>One payment, no subscription.</p><ul className="ticks"><li>All {DEFINITIONS.length} measurements</li><li>Everything that lifts and lowers your score</li><li>Saved reports with photos, to compare over time</li></ul><button type="button" className="primary" onClick={onStart}>Start with your photos</button></div>
           </div>
         ) : (
           <>
-            <p className="lead">All {DEFINITIONS.length} measurements, with no account and no card.{accountsOn && ' Sign in with Google only if you want to save your results and follow your progress.'}</p>
-            <div className="row"><button type="button" className="primary big" onClick={onStart}>Measure my face</button></div>
+            <p className="lead">All {DEFINITIONS.length} measurements, with no card.{accountsOn && ' You only need an account to save reports.'}</p>
+            <div className="row"><button type="button" className="primary big" onClick={onStart}>Measure my face</button><button type="button" className="secondary big" onClick={onMethod}>Read how it scores</button></div>
           </>
         )}
       </section>
-
-      <section className="page method" id="method">
-        <h2>How it scores</h2>
-        <div className="columns">
-          <div>
-            <p>Each measurement is compared with the average of a published study, counted in standard deviations. A value at the average gets 100, one deviation away gets 78, two get 37 and three get 11.</p>
-            <p>Each photo gets its own score. Categories count the same inside a photo, however many measurements they have. The front score is {FRONT_SHARE.shape}% face shape, {FRONT_SHARE.skin}% skin and {FRONT_SHARE.hair}% hair. The side score is shape only. The overall score is {VIEW_SHARE.front}% front and {VIEW_SHARE.side}% side, because people mostly see a face from the front. Hair is read from both photos on the Norwood scale. If skin or hair can't be read, its share goes to the rest.</p>
-            <h3>What the score can't tell you</h3>
-            <p>Studies do find that faces closer to the average <a href="https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11828934/">tend to be rated as more attractive</a>. But no formula predicts how attractive one person is, and many attractive faces are far from average. The weights, and the skin and hair scales, were chosen for this app and don't come from a study.</p>
-            <p>The studies used tools, 3D cameras, photos or X-rays, and some groups were small. Normal proportions also differ between populations, so a lower score can simply mean a different background, or a different camera. No background gets extra points or loses any.</p>
-          </div>
-          <div>
-            <h3>Where the averages come from</h3>
-            <ul className="sources">{Object.entries(SOURCES).map(([id, source]) => <li key={id}><a href={source.url}>{source.label}</a><span>used for {DEFINITIONS.filter((item) => item.source === id).length}</span></li>)}</ul>
-            <h3 id="privacy">What happens to your photos</h3>
-            <p>They are measured inside this page, by your own phone or computer. They are not uploaded, and closing the page clears them.{accountsOn && ' If you save a result to your account, only the numbers are stored.'}</p>
-          </div>
-        </div>
-      </section>
     </>
+  )
+}
+
+/** The pillars as slabs as wide as their weight, and four sliders to feel how a weak one pulls. */
+function Pillars({ onMethod }: { onMethod: () => void }) {
+  const [values, setValues] = useState<Record<Pillar, number>>({ harmony: 7, features: 7, angularity: 7, dimorphism: 3 })
+  const plain = PILLARS.reduce((sum, { id, share }) => sum + (values[id] * share) / 100, 0)
+  const overall = together(values)
+  return (
+    <section className="page pillars" id="pillars">
+      <h2>Four pillars, one score</h2>
+      <p className="lead">Each pillar goes from 0 to 10, and 5 is the average person. They don't count the same: harmony has the best support in research, so it weighs most.</p>
+      <ol className="slabs">{PILLARS.map(({ id, label, share, short }) => <li key={id} style={{ flexGrow: share }}><strong>{share}%</strong><b>{label}</b><span>{short}</span></li>)}</ol>
+      <div className="try">
+        <div>
+          <h3>Try it: one weak pillar costs more</h3>
+          <p>The pillars are multiplied, not added. So the fastest way up is to fix the weakest one, not to polish the best.</p>
+          <button type="button" className="text" onClick={onMethod}>Read how each pillar is scored</button>
+        </div>
+        <div className="sliders">{PILLARS.map(({ id, label }) => <label key={id}><span>{label}</span><input type="range" min="1" max="10" step="0.5" value={values[id]} onChange={(event) => setValues({ ...values, [id]: Number(event.target.value) })} /><b>{values[id].toFixed(1)}</b></label>)}</div>
+        <p className="try-score"><strong>{overall.toFixed(1)}</strong><span>overall</span><small>A plain average would say {plain.toFixed(1)}</small></p>
+      </div>
+    </section>
   )
 }

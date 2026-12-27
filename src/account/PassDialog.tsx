@@ -18,7 +18,7 @@ export function PassDialog({ account, onClose }: { account: Account; onClose: ()
       {pass ? (
         <>
           <h2 id="pass-title">You have the full report</h2>
-          <p>Every measurement is open, and you can save your results.</p>
+          <p>Every measurement is open, and you can save your reports.</p>
           <button type="button" className="primary" onClick={() => dialog.current?.close()}>Back to my report</button>
         </>
       ) : (
@@ -28,7 +28,7 @@ export function PassDialog({ account, onClose }: { account: Account; onClose: ()
           <ul className="ticks">
             <li>The other {LOCKED} measurements: nose, mouth, jaw, profile and skull</li>
             <li>What lifts and what lowers your score, in full</li>
-            <li>Saved results, so you can compare over time</li>
+            <li>Saved reports with photos, so you can compare over time</li>
             <li>As many photos as you want</li>
           </ul>
           {user

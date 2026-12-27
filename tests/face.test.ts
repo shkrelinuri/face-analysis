@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { DEFINITIONS, GROUPS, SOURCES, impacts, angleAt, asymmetry, measure, rate, rateSaved, scoreFor, type Points } from '../src/face/measure.ts'
+import { DEFINITIONS, GROUPS, SOURCES, angleAt, asymmetry, measure, scoreFor, type Points } from '../src/face/measure.ts'
 import { FRONT_POINTS, SIDE_POINTS, frontPoints } from '../src/face/points.ts'
 import { hairStage, readFrontHair, readSideHair } from '../src/face/hair.ts'
 import { faceSide, headBox, readProfile } from '../src/face/profile.ts'
 import { readSkin, skinScore } from '../src/face/skin.ts'
+import { APART, PILLARS, impacts, rate, rateSaved, scale, skinScale, symmetryScale, together, type Scored } from '../src/face/pillars.ts'
 
 const load = (name: string) => JSON.parse(readFileSync(new URL(`../public/samples/${name}`, import.meta.url), 'utf8'))
 /** A drawn head that looks to the right. The outline tests build a whole head around it. */
@@ -72,12 +73,12 @@ test('every measurement uses known points, and every average has a source', () =
   assert.ok(FRONT_POINTS.every((item) => front[item.id]))
 })
 
-test('missing skin or hair passes its share on instead of counting as zero', () => {
+test('a missing pillar passes its weight on instead of counting as zero', () => {
   const measured = [...measure('front', front, 'male'), ...measure('side', side, 'male')]
-  const alone = rate(measured)
-  assert.equal(alone.overall, alone.harmony)
-  assert.ok(rate(measured, 100, 100).overall > alone.overall)
-  assert.ok(rate(measured, 0, 20).overall < alone.overall)
+  const alone = rate(measured, 'male')
+  assert.equal(alone.pillars.features, undefined)
+  assert.ok(alone.overall > 0)
+  assert.ok(rate(measured, 'male', { marks: 0, asymmetry: 0.3 }).overall > rate(measured, 'male', { marks: 0.2, asymmetry: 6 }).overall)
 })
 
 test('a measurement is not scored while one of its points is only a guess', () => {
@@ -100,25 +101,52 @@ test('skull values that were only measured in men are not scored for women', () 
   assert.ok(women.every((item) => item.score === undefined))
 })
 
-test('lifts and drops add up to the distance from a typical score', () => {
+test('raising a value that lifts the score would cost points without it', () => {
   const measured = [...measure('front', front, 'male'), ...measure('side', side, 'male')]
-  const total = impacts(measured).reduce((sum, { points }) => sum + points, 0)
-  assert.ok(Math.abs(82 + total - rate(measured).overall) <= 1)
+  const list = impacts(measured, 'male', { marks: 0.02 })
+  assert.equal(list.length, measured.filter((item) => item.score !== undefined).length)
+  assert.ok(list[0].points > 0 && list.at(-1)!.points < 0)
+  assert.ok(list.every(({ points }) => Math.abs(points) < 1.5), 'no single measurement decides the score')
 })
 
-test('each photo has its own score, and the front counts more', () => {
-  const [fronts, sides] = [measure('front', front, 'male'), measure('side', side, 'male')]
-  const both = rate([...fronts, ...sides], 90, 100)
-  assert.equal(both.front, rate(fronts, 90, 100).overall)
-  assert.equal(both.side, rate(sides).overall)
-  assert.ok(Math.abs(both.overall - (both.front! * 0.65 + both.side! * 0.35)) <= 1)
-  assert.equal(Object.keys(both.groups).length, GROUPS.length)
-  assert.equal(rate(fronts).side, undefined)
+/** A face with every measurement the same distance from the average. */
+const person = (z: number, reference: 'male' | 'female' = 'male'): Scored[] => DEFINITIONS.filter((item) => item.norm?.[reference]).map(({ id, view, group }) => ({ id, view, group, z, score: scoreFor(z) }))
+
+test('the four weights add up to 100', () => {
+  assert.equal(PILLARS.reduce((sum, { share }) => sum + share, 0), 100)
 })
 
-test('categories count the same inside a photo, however many measurements they have', () => {
-  const item = (group: 'eyes' | 'nose', score: number) => ({ view: 'front' as const, group, score })
-  assert.equal(rate([item('eyes', 100), item('eyes', 100), item('eyes', 100), item('nose', 50)]).front, 75)
+test('5 is the average on every pillar', () => {
+  assert.equal(scale(0), 5)
+  for (const reference of ['male', 'female'] as const) {
+    const { angularity, dimorphism } = rate(person(0, reference), reference).pillars
+    assert.deepEqual([angularity, dimorphism], [5, 5])
+  }
+  assert.ok(Math.abs(skinScale(0.035) - 5) < 0.1)
+  assert.equal(symmetryScale(1.2), 5)
+})
+
+test('a weak pillar pulls more than a strong one lifts', () => {
+  const four = (a: number, b: number) => together({ harmony: 7, features: a, angularity: b, dimorphism: 7 })
+  assert.ok(Math.abs(together({ harmony: 7, features: 7, angularity: 7, dimorphism: 7 }) - 7) < 1e-9)
+  assert.ok(7 - four(7, 4) > four(7, 10) - 7)
+})
+
+test('the overall score stays between the lowest and the highest pillar', () => {
+  const { overall, pillars } = rate([...measure('front', front, 'male'), ...measure('side', side, 'male')], 'male', { marks: 0.01, hair: 0, asymmetry: 1 })
+  assert.ok(overall >= Math.min(...Object.values(pillars)) && overall <= Math.max(...Object.values(pillars)))
+})
+
+test('dimorphism goes up toward the average of the own group', () => {
+  // A man with values further from the average of women scores higher, and the other way round.
+  const toward = (reference: 'male' | 'female', sign: 1 | -1) => rate(person(0, reference).map((item) => ({ ...item, z: sign * Math.sign(APART[item.id] ?? 0) })), reference).pillars.dimorphism!
+  assert.ok(toward('male', 1) > 6 && toward('male', -1) < 4)
+  assert.ok(toward('female', -1) > 6 && toward('female', 1) < 4)
+})
+
+test('the front counts more than the side in harmony', () => {
+  const half = (near: 'front' | 'side') => rate(person(0).map((item) => (item.view === near ? item : { ...item, z: 2, score: scoreFor(2) })), 'male').pillars.harmony!
+  assert.ok(half('front') > half('side'))
 })
 
 test('a throat point in the wrong place is not scored', () => {
@@ -131,7 +159,8 @@ test('a throat point in the wrong place is not scored', () => {
 test('saved values give the same scores again', () => {
   const measured = [...measure('front', front, 'male'), ...measure('side', side, 'male')]
   const saved = Object.fromEntries(measured.map((item) => [item.id, Math.round(item.value * 1000) / 1000]))
-  assert.deepEqual(rateSaved(saved, 'male', 90, 100), rate(measured, 90, 100))
+  const extras = { marks: 0.01, hair: 1, asymmetry: 1.4 }
+  assert.deepEqual(rateSaved(saved, 'male', extras), rate(measured, 'male', extras))
 })
 
 /** The drawn side face as a flat shape, drawn from its points, with a round head and a neck. */
