@@ -1,42 +1,69 @@
-import type { FaceLandmarker, FaceLandmarkerResult } from '@mediapipe/tasks-vision'
-import { areaPoints, blemishShare } from '../face/skin'
-import { asymmetry } from '../face/measure'
+import type { FaceLandmarker, FaceLandmarkerResult, ImageSegmenter } from '@mediapipe/tasks-vision'
+import { asymmetry, type Points } from '../face/measure'
+import type { FrontExtras } from '../face/points'
+import { headBox, readProfile, type Profile } from '../face/profile'
+import { readSkin, skinAreas, type SkinStats } from '../face/skin'
 import { FACE_OUTLINE, analyze, headPose, type Analysis, type Point } from './metrics'
 
 /** What the face model returns for one face. */
-export type Detection = { landmarks: Point[]; blendshapes: Record<string, number>; matrix: number[] }
+export type Detection = { landmarks: Point[]; blendshapes: Record<string, number>; matrix: number[]; readings?: Point[][]; extras?: FrontExtras }
 export type FrontResult = {
   quality: Analysis
   landmarks: Point[]
+  /** The same photo read several times, slightly zoomed and turned. Shows how sure each value is. */
+  readings: Point[][]
+  extras: FrontExtras
   width: number
   height: number
   smiling: boolean
+  eyesClosed: boolean
   asymmetry: number
-  /** Share of the skin with marks, or undefined when the photo is too small or blurry to tell. */
-  blemishes?: number
+  /** Undefined when the photo is too small or blurry to tell. */
+  skin?: SkinStats
 }
 
 const MAX_SIDE = 1600
 const CROP_WIDTH = 256
 const base = import.meta.env.BASE_URL
 
-let landmarker: Promise<FaceLandmarker> | null = null
+const loadVision = async () => {
+  const vision = await import('@mediapipe/tasks-vision')
+  return { vision, files: await vision.FilesetResolver.forVisionTasks(`${base}vision`) }
+}
 
+let landmarker: Promise<FaceLandmarker> | null = null
 /** Downloads the model the first time (about 7 MB) and keeps it. */
 function getLandmarker() {
-  landmarker ??= (async () => {
-    const { FaceLandmarker, FilesetResolver } = await import('@mediapipe/tasks-vision')
-    const files = await FilesetResolver.forVisionTasks(`${base}vision`)
-    return FaceLandmarker.createFromOptions(files, {
-      baseOptions: { modelAssetPath: `${base}models/face_landmarker.task`, delegate: 'CPU' },
-      runningMode: 'IMAGE',
-      numFaces: 4,
-      outputFaceBlendshapes: true,
-      outputFacialTransformationMatrixes: true,
-    })
-  })()
+  landmarker ??= loadVision().then(({ vision, files }) => vision.FaceLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath: `${base}models/face_landmarker.task`, delegate: 'CPU' },
+    runningMode: 'IMAGE',
+    numFaces: 4,
+    outputFaceBlendshapes: true,
+    outputFacialTransformationMatrixes: true,
+  }))
   landmarker.catch(() => { landmarker = null })
   return landmarker
+}
+
+const segmenters: Record<string, Promise<ImageSegmenter>> = {}
+/** `person` marks the whole person, `hair` only the hair. */
+function getSegmenter(kind: 'person' | 'hair') {
+  segmenters[kind] ??= loadVision().then(({ vision, files }) => vision.ImageSegmenter.createFromOptions(files, {
+    baseOptions: { modelAssetPath: `${base}models/${kind}_segmenter.tflite`, delegate: 'CPU' },
+    runningMode: 'IMAGE',
+    outputConfidenceMasks: true,
+    outputCategoryMask: false,
+  }))
+  segmenters[kind].catch(() => { delete segmenters[kind] })
+  return segmenters[kind]
+}
+
+async function segment(kind: 'person' | 'hair', canvas: HTMLCanvasElement) {
+  const result = (await getSegmenter(kind)).segment(canvas)
+  const mask = result.confidenceMasks!.at(-1)!
+  const read = { data: mask.getAsFloat32Array().slice(), width: mask.width, height: mask.height }
+  result.close()
+  return read
 }
 
 function drawTo(source: CanvasImageSource, width: number, height: number, area: [number, number, number, number]) {
@@ -114,6 +141,90 @@ function hasWebGL() {
   return webGL
 }
 
+/** Reads a zoomed and slightly turned copy of the face, and returns the points in whole-photo coordinates. */
+function readAgain(model: FaceLandmarker, image: HTMLImageElement, landmarks: Point[], zoom: number, angle: number): Point[] | null {
+  const { naturalWidth: width, naturalHeight: height } = image
+  const outline = FACE_OUTLINE.map((index) => ({ x: landmarks[index].x * width, y: landmarks[index].y * height }))
+  const xs = outline.map((point) => point.x)
+  const ys = outline.map((point) => point.y)
+  const center = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 }
+  const side = 640
+  const scale = side / ((Math.max(...ys) - Math.min(...ys)) * zoom)
+  const canvas = document.createElement('canvas')
+  canvas.width = side
+  canvas.height = side
+  const context = canvas.getContext('2d')!
+  context.translate(side / 2, side / 2)
+  context.rotate(angle)
+  context.scale(scale, scale)
+  context.drawImage(image, -center.x, -center.y)
+  const face = model.detect(canvas).faceLandmarks[0]
+  if (!face) return null
+  const [cos, sin] = [Math.cos(-angle), Math.sin(-angle)]
+  return face.map((point) => {
+    const [x, y] = [(point.x * side - side / 2) / scale, (point.y * side - side / 2) / scale]
+    return { x: (x * cos - y * sin + center.x) / width, y: (x * sin + y * cos + center.y) / height }
+  })
+}
+
+/** Finds where the hair starts above the brows, and the narrowest part of the neck. */
+async function findExtras(image: HTMLImageElement, landmarks: Point[]): Promise<FrontExtras> {
+  const { naturalWidth: width, naturalHeight: height } = image
+  const at = (index: number) => ({ x: landmarks[index].x * width, y: landmarks[index].y * height })
+  const [brow, chin, left, right] = [at(9), at(152), at(234), at(454)]
+  const face = Math.hypot(chin.x - brow.x, chin.y - brow.y)
+  const up = { x: (brow.x - chin.x) / face, y: (brow.y - chin.y) / face }
+  const across = { x: -up.y, y: up.x }
+  const area: [number, number, number, number] = [brow.x - face * 1.4, brow.y - face * 1.1, face * 2.8, face * 3]
+  const scale = 640 / area[3]
+  const { canvas } = drawTo(image, Math.round(area[2] * scale), 640, area)
+  const [hair, person] = [await segment('hair', canvas), await segment('person', canvas)]
+  const sample = (mask: typeof hair, x: number, y: number) => {
+    const column = Math.round(((x - area[0]) / area[2]) * mask.width)
+    const row = Math.round(((y - area[1]) / area[3]) * mask.height)
+    return column < 0 || row < 0 || column >= mask.width || row >= mask.height ? 0 : mask.data[row * mask.width + column]
+  }
+  const extras: FrontExtras = {}
+
+  // Go up from the brows until most of a small strip is hair. A bald head or a hat gives no hairline.
+  const step = face / 200
+  for (let distance = face * 0.12; distance < face * 0.85; distance += step) {
+    const spot = { x: brow.x + up.x * distance, y: brow.y + up.y * distance }
+    const hits = [0, 0.02, 0.04, 0.06].filter((more) => [-0.05, 0, 0.05].filter((aside) => sample(hair, spot.x + up.x * face * more + across.x * face * aside, spot.y + up.y * face * more + across.y * face * aside) > 0.5).length >= 2)
+    if (hits.length < 4) continue
+    if (spot.y > height * 0.005) extras.hairline = spot
+    break
+  }
+
+  // Below the chin, measure the person from the middle line outward and keep the narrowest row.
+  const mean = Math.hypot(right.x - left.x, right.y - left.y)
+  let narrowest = mean * 1.02
+  for (let distance = face * 0.06; distance < face * 0.45; distance += step) {
+    const center = { x: chin.x - up.x * distance, y: chin.y - up.y * distance }
+    if (center.y >= height || sample(person, center.x, center.y) < 0.5) break
+    const reach = (direction: number) => {
+      let far = 0
+      while (far < mean) {
+        far += step
+        const spot = { x: center.x + across.x * far * direction, y: center.y + across.y * far * direction }
+        // Long hair beside the neck is not neck.
+        if (sample(person, spot.x, spot.y) < 0.5 || sample(hair, spot.x, spot.y) > 0.5) break
+      }
+      return far
+    }
+    const [one, two] = [reach(-1), reach(1)]
+    if (one + two < narrowest && one > mean * 0.15 && two > mean * 0.15) {
+      narrowest = one + two
+      const edges = [one * -1, two].map((far) => ({ x: center.x + across.x * far, y: center.y + across.y * far })).sort((a, b) => a.x - b.x)
+      extras.neckL = edges[0]
+      extras.neckR = edges[1]
+    }
+  }
+  return extras
+}
+
+const pause = () => new Promise((resolve) => window.setTimeout(resolve, 0))
+
 export async function detectFace(image: HTMLImageElement): Promise<Detection> {
   if (!hasWebGL()) throw new Error('Graphics acceleration (WebGL) is off in this browser, and the face model needs it. Turn it on in the browser settings, or open this page on your phone.')
   let model: FaceLandmarker
@@ -125,8 +236,29 @@ export async function detectFace(image: HTMLImageElement): Promise<Detection> {
   const found = findFaces(model, image)
   if (!found.faceLandmarks.length) throw new Error('No face found. Use a photo where the face is clear and turned toward the camera.')
   if (found.faceLandmarks.length > 1) throw new Error('More than one face found. Crop the photo to one person.')
+  const first = found.faceLandmarks[0].map(({ x, y }) => ({ x, y }))
+  if (Math.abs(headPose(first, found.facialTransformationMatrixes[0].data, image.naturalWidth / image.naturalHeight).yaw) > 32) {
+    throw new Error('The face is turned too far. Use a photo that looks straight at the camera.')
+  }
+
+  // One reading can be off by a pixel or two. Several slightly different ones, averaged, are steadier.
+  const readings: Point[][] = []
+  for (const [zoom, angle] of [[1.5, 0], [1.7, 0.07], [1.7, -0.07], [2, 0.03], [2, -0.03]]) {
+    await pause()
+    const again = readAgain(model, image, first, zoom, angle)
+    if (again) readings.push(again)
+  }
+  const landmarks = readings.length < 3 ? first : first.map((_, index) => ({
+    x: readings.reduce((sum, reading) => sum + reading[index].x, 0) / readings.length,
+    y: readings.reduce((sum, reading) => sum + reading[index].y, 0) / readings.length,
+  }))
+  await pause()
+  // The outline models are a bonus. If they fail, the hairline and neck stay a first guess.
+  const extras = await findExtras(image, landmarks).catch(() => ({}))
   return {
-    landmarks: found.faceLandmarks[0].map(({ x, y }) => ({ x, y })),
+    landmarks,
+    readings,
+    extras,
     blendshapes: Object.fromEntries(found.faceBlendshapes[0].categories.map((item) => [item.categoryName, item.score])),
     matrix: [...found.facialTransformationMatrixes[0].data],
   }
@@ -137,7 +269,7 @@ const SKIN_MINIMUM = 220
 
 function skinPatch(image: HTMLImageElement, landmarks: Point[]) {
   const at = (point: Point) => ({ x: point.x * image.naturalWidth, y: point.y * image.naturalHeight })
-  const areas = areaPoints(landmarks).map((area) => area.map(at))
+  const areas = skinAreas(landmarks).map((area) => ({ ...area, points: area.points.map(at) }))
   const outline = FACE_OUTLINE.map((index) => at(landmarks[index]))
   const left = Math.min(...outline.map((point) => point.x))
   const top = Math.min(...outline.map((point) => point.y))
@@ -148,14 +280,16 @@ function skinPatch(image: HTMLImageElement, landmarks: Point[]) {
   const height = Math.round((faceHeight / faceWidth) * width)
   const { context } = drawTo(image, width, height, [left, top, faceWidth, faceHeight])
   const rgb = context.getImageData(0, 0, width, height).data
-  context.clearRect(0, 0, width, height)
-  for (const area of areas) {
+  const mask = new Uint8Array(width * height)
+  for (const { kind, points } of areas) {
+    context.clearRect(0, 0, width, height)
     context.beginPath()
-    area.forEach((point) => context.lineTo(((point.x - left) / faceWidth) * width, ((point.y - top) / faceHeight) * height))
+    points.forEach((point) => context.lineTo(((point.x - left) / faceWidth) * width, ((point.y - top) / faceHeight) * height))
     context.fill()
+    const drawn = context.getImageData(0, 0, width, height).data
+    for (let index = 0; index < mask.length; index += 1) if (drawn[index * 4 + 3] > 127 && !mask[index]) mask[index] = kind
   }
-  const drawn = context.getImageData(0, 0, width, height).data
-  return { rgb, mask: Uint8Array.from({ length: width * height }, (_, index) => (drawn[index * 4 + 3] > 127 ? 1 : 0)), width, height }
+  return { rgb, mask, width, height }
 }
 
 export async function openImage(url: string) {
@@ -174,8 +308,7 @@ export async function analyzeFront(url: string, savedPoints?: () => Promise<Dete
   const { naturalWidth: width, naturalHeight: height } = image
 
   // The saved points let the sample run in browsers where the model can't.
-  const { landmarks, blendshapes, matrix } = !hasWebGL() && savedPoints ? await savedPoints() : await detectFace(image)
-  if (Math.abs(headPose(landmarks, matrix, width / height).yaw) > 32) throw new Error('The face is turned too far. Use a photo that looks straight at the camera.')
+  const { landmarks, blendshapes, matrix, readings = [], extras = {} } = !hasWebGL() && savedPoints ? await savedPoints() : await detectFace(image)
   const quality = analyze({
     landmarks,
     blendshapes,
@@ -189,10 +322,48 @@ export async function analyzeFront(url: string, savedPoints?: () => Promise<Dete
   return {
     quality,
     landmarks,
+    readings,
+    extras,
     width,
     height,
+    eyesClosed: Math.min(blendshapes.eyeBlinkLeft ?? 0, blendshapes.eyeBlinkRight ?? 0) > 0.5,
     smiling: Math.max(blendshapes.mouthSmileLeft ?? 0, blendshapes.mouthSmileRight ?? 0) > 0.45,
     asymmetry: asymmetry(landmarks, width, height),
-    blemishes: patch ? blemishShare(patch) : undefined,
+    skin: patch ? readSkin(patch) : undefined,
+  }
+}
+
+export type SideResult = { width: number; height: number; points: Points; facing?: Profile['facing'] }
+
+/** Places the side points on the outline of the head. Returns no points when the outline can't be read. */
+export async function analyzeSide(url: string): Promise<SideResult> {
+  const image = await openImage(url)
+  const { naturalWidth: width, naturalHeight: height } = image
+  const nothing = { width, height, points: {} }
+  if (!hasWebGL()) return nothing
+
+  try {
+    const model = await getLandmarker()
+    const scale = Math.min(1, 900 / Math.max(width, height))
+    const { canvas } = drawTo(image, Math.round(width * scale), Math.round(height * scale), [0, 0, width, height])
+    const found = model.detect(canvas)
+    const matrix = found.facialTransformationMatrixes[0]?.data
+    if (matrix && Math.abs(headPose(found.faceLandmarks[0], matrix, width / height).yaw) < 45) throw new RangeError()
+
+    await pause()
+    const box = headBox(await segment('person', canvas))
+    if (!box) return nothing
+    // Look again at only the head, so its outline gets all of the model's detail.
+    const area = box.map((value) => value / scale) as [number, number, number, number]
+    const zoom = 900 / area[3]
+    const head = drawTo(image, Math.round(area[2] * zoom), 900, area)
+    const mask = await segment('person', head.canvas)
+    const profile = readProfile({ ...mask, image: head.context.getImageData(0, 0, mask.width, mask.height).data })
+    if (!profile) return nothing
+    const points = Object.fromEntries(Object.entries(profile.points).map(([id, point]) => [id, { x: area[0] + point.x / zoom, y: area[1] + point.y / zoom }]))
+    return { width, height, points, facing: profile.facing }
+  } catch (error) {
+    if (error instanceof RangeError) throw new Error('This face looks toward the camera. Use a photo taken exactly from the side.')
+    return nothing
   }
 }

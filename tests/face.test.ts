@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { DEFINITIONS, SOURCES, angleAt, asymmetry, measure, rate, scoreFor, type Points } from '../src/face/measure.ts'
+import { DEFINITIONS, GROUPS, SOURCES, angleAt, asymmetry, measure, rate, scoreFor, type Points } from '../src/face/measure.ts'
 import { FRONT_POINTS, SIDE_POINTS, frontPoints } from '../src/face/points.ts'
-import { blemishShare, skinScore } from '../src/face/skin.ts'
+import { headBox, readProfile } from '../src/face/profile.ts'
+import { readSkin, skinScore } from '../src/face/skin.ts'
 
 const load = (name: string) => JSON.parse(readFileSync(new URL(`../public/samples/${name}`, import.meta.url), 'utf8'))
 const side: Points = load('side-points.json')
@@ -77,6 +78,56 @@ test('missing skin or hair passes its share on instead of counting as zero', () 
   assert.ok(rate(measured, 0, 20).overall < alone.overall)
 })
 
+test('a measurement is not scored while one of its points is only a guess', () => {
+  const ids = (guessed: string[]) => measure('side', side, 'male', [], guessed).filter((item) => item.score !== undefined).map((item) => item.id)
+  const missing = ids([]).filter((id) => !ids(['tragus', 'gonion', 'alar']).includes(id))
+  assert.deepEqual(missing, ['wingDepth', 'jawAngle', 'middleAngle', 'lowerAngle', 'faceDepth'])
+  assert.equal(measure('side', side, 'male', [], ['gonion']).find((item) => item.id === 'jawAngle')!.unsure, 'gonion')
+})
+
+test('every category counts the same, however many measurements it has', () => {
+  const { harmony, groups } = rate([...measure('front', front, 'male'), ...measure('side', side, 'male')])
+  assert.equal(Object.keys(groups).length, GROUPS.length)
+  assert.ok(Math.abs(harmony - Object.values(groups).reduce((sum, value) => sum + value, 0) / GROUPS.length) <= 1)
+})
+
+/** The sample side face as a flat shape, drawn from its points, with a round head and a neck. */
+function outline(mirrored: boolean) {
+  const [width, height] = [900, 1125]
+  const face = ['glabella', 'nasion', 'dorsum', 'noseTip', 'columella', 'noseBase', 'lipUpper', 'stomion', 'lipLower', 'chinFold', 'pogonion', 'menton', 'throat'].map((id) => side[id])
+  const shape = [{ x: 380, y: 145 }, { x: 520, y: 165 }, { x: 605, y: 260 }, ...face, { x: 495, y: 1000 }, { x: 205, y: 1000 }, { x: 210, y: 600 }, { x: 130, y: 400 }, { x: 200, y: 220 }]
+  const data = new Float32Array(width * height)
+  for (let index = 0; index < data.length; index += 1) {
+    const [x, y] = [mirrored ? width - 1 - (index % width) : index % width, Math.floor(index / width)]
+    let inside = false
+    shape.forEach((a, at) => {
+      const b = shape[(at + 1) % shape.length]
+      if (a.y > y !== b.y > y && x < a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x)) inside = !inside
+    })
+    data[index] = inside ? 1 : 0
+  }
+  return { data, width, height }
+}
+
+test('the outline of a side photo gives the profile points, whichever way it faces', () => {
+  for (const mirrored of [false, true]) {
+    const mask = outline(mirrored)
+    const found = readProfile(mask)!
+    assert.equal(found.facing, mirrored ? 'left' : 'right')
+    for (const id of ['nasion', 'noseTip', 'noseBase', 'chinFold', 'throat']) {
+      const [x, y] = [mirrored ? 899 - side[id].x : side[id].x, side[id].y]
+      const off = Math.hypot(found.points[id].x - x, found.points[id].y - y)
+      assert.ok(off < 22, `${id} is ${off.toFixed(0)} pixels off`)
+    }
+    const [left, top, size, tall] = headBox(mask)!
+    assert.ok(left < 130 && top < 145 && left + size > side.noseTip.x && top + tall > side.throat.y)
+  }
+})
+
+test('an empty photo gives no profile', () => {
+  assert.equal(readProfile({ data: new Float32Array(200 * 200), width: 200, height: 200 }), null)
+})
+
 test('a mirrored face has almost no left-right difference', () => {
   assert.ok(asymmetry(mesh, 900, 1125) < 0.6)
   const pushed = mesh.map((point: { x: number; y: number }, index: number) => (index === 291 ? { ...point, x: point.x + 0.1 } : point))
@@ -93,7 +144,7 @@ function skin(tone: [number, number, number], spots: number) {
     const spot = spots && x % spots < 7 && y % spots < 7
     tone.forEach((value, channel) => { rgb[index * 4 + channel] = value * light * (spot ? [0.92, 0.72, 0.72][channel] : 1) })
   }
-  return blemishShare({ rgb, mask: new Uint8Array(width * height).fill(1), width, height })
+  return readSkin({ rgb, mask: new Uint8Array(width * height).fill(1), width, height }).marks
 }
 
 test('skin tone and soft shadows do not count as marks, spots do', () => {

@@ -4,26 +4,43 @@ export type Point = { x: number; y: number }
 export type Points = Record<string, Point>
 export type Reference = 'male' | 'female'
 export type View = 'front' | 'side'
-type Norm = { mean: number; sd: number }
-type SourceId = keyof typeof SOURCES
+export type Norm = { mean: number; sd: number }
+export type Group = 'proportions' | 'eyes' | 'nose' | 'mouth' | 'jaw' | 'profile'
+export type SourceId = keyof typeof SOURCES
+
+export const GROUPS: { id: Group; label: string }[] = [
+  { id: 'proportions', label: 'Proportions' },
+  { id: 'eyes', label: 'Eyes and brows' },
+  { id: 'nose', label: 'Nose' },
+  { id: 'mouth', label: 'Mouth' },
+  { id: 'jaw', label: 'Jaw and chin' },
+  { id: 'profile', label: 'Profile' },
+]
 
 export const SOURCES = {
-  shiraz: { label: '240 Iranian students aged 16 to 18, photos', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4598381/' },
-  granada: { label: '100 Spanish adults, 3D photos', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC6714104/' },
-  manipal: { label: '200 South Indian adults', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC3562989/' },
-  nepal: { label: 'Nepali adults, X-rays', url: 'https://www.nepjol.info/index.php/JCMC/article/view/94179' },
+  niosh: { label: 'US government survey of 3,997 workers (NIOSH)', short: 'NIOSH, 3,997 people', url: 'https://nap.nationalacademies.org/resource/11815/Anthrotech_report.pdf' },
+  cologne: { label: '369 adults, 3D photos, University of Cologne', short: 'Cologne, 369 people', url: 'https://kups.ub.uni-koeln.de/74922/' },
+  shiraz: { label: '240 Iranian students aged 16 to 18, photos', short: 'Shiraz, 240 people', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4598381/' },
+  manipal: { label: '200 South Indian adults', short: 'Manipal, 200 people', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC3562989/' },
+  granada: { label: '100 Spanish adults, 3D photos', short: 'Granada, 100 people', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC6714104/' },
+  nepal: { label: 'Nepali adults, X-rays', short: 'Nepal, X-rays', url: 'https://www.nepjol.info/index.php/JCMC/article/view/94179' },
 } as const
+
+/** A second study from nearby. It gives averages but no usable spread, so it is shown and not scored. */
+export const CROATIA = { label: '110 Croatian students, profile photos', url: 'https://www.bib.irb.hr/330112' }
 
 export type Definition = {
   id: string
   view: View
+  group: Group
   label: string
   explain: string
   unit: '°' | '%' | '×'
   norm?: Record<Reference, Norm>
   source?: SourceId
-  /** True when the study gives lengths and the ratio and its spread were worked out from them. */
+  /** True when the study gives lengths, and the ratio and its spread were worked out from them. */
   derived?: boolean
+  croatia?: Record<Reference, number>
   value: (points: Points) => number
   /** Lines to draw on the photo. */
   lines: [string, string][]
@@ -60,51 +77,167 @@ function eyeTilt(points: Points) {
 }
 
 /** Below 180 when the middle of the face is in front of the forehead and chin, above 180 when it is behind. */
-function convexity({ glabella, noseBase, pogonion, noseTip, tragus }: Points) {
+function convexity({ glabella, noseBase, pogonion, noseTip, throat }: Points) {
   const angle = angleAt(glabella, noseBase, pogonion)
   const along = (noseBase.y - glabella.y) / (pogonion.y - glabella.y)
   const lineX = glabella.x + (pogonion.x - glabella.x) * along
-  const facing = Math.sign(noseTip.x - tragus.x)
+  const facing = Math.sign(noseTip.x - throat.x)
   return (noseBase.x - lineX) * facing >= 0 ? angle : 360 - angle
 }
 
-/** How far the lower lip is in front of (+) or behind (-) the line from nose tip to chin. */
-function lipToLine({ noseTip, pogonion, lipLower, tragus }: Points) {
-  const length = distance(noseTip, pogonion)
-  const cross = (pogonion.x - noseTip.x) * (lipLower.y - noseTip.y) - (pogonion.y - noseTip.y) * (lipLower.x - noseTip.x)
-  return -(cross / length / length) * 100 * Math.sign(noseTip.x - tragus.x)
+/** How far a point is in front of (+) or behind (-) the line between two others, in photo pixels. */
+function ahead(points: Points, id: string, from: string, to: string) {
+  const [a, b, p] = [points[from], points[to], points[id]]
+  const cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+  return (-cross / distance(a, b)) * Math.sign(points.noseTip.x - points.throat.x)
 }
 
-const same = (mean: number, sd: number) => ({ male: { mean, sd }, female: { mean, sd } })
-const norm = (male: [number, number], female: [number, number]) => ({ male: { mean: male[0], sd: male[1] }, female: { mean: female[0], sd: female[1] } })
+/** Difference in height between two points, positive when the first is higher. */
+const raised = (points: Points, id: string, other: string) => height(points, id, other)
+const middle = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+const both = (value: (side: 'L' | 'R') => number) => (value('L') + value('R')) / 2
+/** Sideways distance from the middle line of the eyes, as a share of the face width. */
+function offCenter(points: Points, id: string) {
+  const { eyeOuterL: left, eyeOuterR: right } = points
+  const center = middle(points.eyeInnerL, points.eyeInnerR)
+  const width = distance(left, right)
+  return Math.abs(((points[id].x - center.x) * (right.x - left.x) + (points[id].y - center.y) * (right.y - left.y)) / width / distance(points.faceL, points.faceR)) * 100
+}
+
+type Pair = [number, number]
+const norm = (male: Pair, female: Pair): Record<Reference, Norm> => ({ male: { mean: male[0], sd: male[1] }, female: { mean: female[0], sd: female[1] } })
+
+/** The usual link between two lengths on the same face: large faces are large in most directions. */
+const LINK = 0.3
+/** Average and spread of A / B when a study only gives A and B. */
+function ratio([a, sa]: Pair, [b, sb]: Pair, times = 1): Pair {
+  const [ra, rb] = [sa / a, sb / b]
+  const mean = (a / b) * times
+  return [mean, mean * Math.sqrt(ra * ra + rb * rb - 2 * LINK * ra * rb)]
+}
+const share = (male: [Pair, Pair], female: [Pair, Pair], times = 1) => norm(ratio(...male, times), ratio(...female, times))
+
+// Lengths in millimeters from the studies: [average, standard deviation], men then women.
+// Two Shiraz values are sums: the philtrum is upper lip length minus its red part, the height is nose length plus lower face.
+const NIOSH = {
+  face: [[143.5, 6.9], [135.1, 6.5]], jaw: [[120.4, 10.4], [110.1, 8.9]], height: [[122.7, 7], [113.4, 6.1]],
+  nose: [[36.6, 4.1], [33.2, 3.9]], noseHeight: [[52, 4.1], [48.2, 3.8]], noseDepth: [[21.1, 2.7], [19.8, 2.7]], mouth: [[51.1, 4.2], [48, 4]], pupils: [[64.5, 3.6], [61.9, 3.5]],
+} satisfies Record<string, [Pair, Pair]>
+const COLOGNE = {
+  eye: [[30.84, 1.76], [29.14, 1.89]], lids: [[11.66, 1.23], [11.44, 1.24]], inner: [[33.38, 3.65], [31.95, 3.33]], outer: [[93.41, 4.3], [88.63, 4.28]], brow: [[15.63, 2.59], [15.54, 2.8]],
+} satisfies Record<string, [Pair, Pair]>
+const SHIRAZ = {
+  nose: [[50.52, 2.84], [48.32, 3.5]], lipRedTop: [[6.12, 1.45], [6.9, 1.2]], lipRedLow: [[8.9, 1.6], [8.4, 1.1]], philtrum: [[15.3, 2.7], [12.2, 2]], chin: [[27.78, 3.38], [25.4, 2.2]],
+  depth: [[105.44, 9.73], [97.6, 7.5]], height: [[115.22, 7], [109.42, 5.3]], nasalDepth: [[27.35, 2.86], [24.7, 2.1]], noseAhead: [[11.35, 2.12], [10.4, 1.4]],
+  upperAhead: [[3.79, 1.64], [3.7, 1.2]], lowerAhead: [[5.47, 1.34], [4.2, 1.4]], chinAhead: [[6.84, 1.96], [4.6, 1.3]],
+} satisfies Record<string, [Pair, Pair]>
+const pair = (top: [Pair, Pair], bottom: [Pair, Pair], times = 1) => share([top[0], bottom[0]], [top[1], bottom[1]], times)
+
+const faceWidth = (p: Points) => distance(p.faceL, p.faceR)
+const jawWidth = (p: Points) => distance(p.jawL, p.jawR)
+const noseWidth = (p: Points) => distance(p.noseL, p.noseR)
+const mouthWidth = (p: Points) => distance(p.mouthL, p.mouthR)
+const eyeWidth = (p: Points) => both((s) => distance(p[`eyeInner${s}`], p[`eyeOuter${s}`]))
+const eyeLines: [string, string][] = [['eyeInnerL', 'eyeOuterL'], ['eyeInnerR', 'eyeOuterR']]
 
 export const DEFINITIONS: Definition[] = [
-  { id: 'upperThird', view: 'front', label: 'Upper third', explain: 'Hairline to brows, as a share of the whole face.', unit: '%', norm: norm([25.5, 2.2], [28.8, 2.5]), source: 'shiraz', derived: true, value: (p) => third(p, 'hairline', 'glabella'), lines: [['hairline', 'glabella']] },
-  { id: 'middleThird', view: 'front', label: 'Middle third', explain: 'Brows to the base of the nose.', unit: '%', norm: norm([37.4, 2.4], [35.6, 2]), source: 'shiraz', derived: true, value: (p) => third(p, 'glabella', 'noseBase'), lines: [['glabella', 'noseBase']] },
-  { id: 'lowerThird', view: 'front', label: 'Lower third', explain: 'Base of the nose to the chin.', unit: '%', norm: norm([37.1, 2.7], [35.6, 2]), source: 'shiraz', derived: true, value: (p) => third(p, 'noseBase', 'chin'), lines: [['noseBase', 'chin']] },
-  { id: 'faceRatio', view: 'front', label: 'Face height to width', explain: 'Nose bridge to chin, divided by the width of the face.', unit: '×', norm: norm([0.89, 0.07], [0.93, 0.06]), source: 'granada', derived: true, value: (p) => height(p, 'nasion', 'chin') / distance(p.faceL, p.faceR), lines: [['nasion', 'chin'], ['faceL', 'faceR']] },
-  { id: 'eyeSpacing', view: 'front', label: 'Eye spacing', explain: 'Gap between the inner corners, as a share of the outer corners.', unit: '%', norm: norm([36, 3], [36.2, 3]), source: 'granada', derived: true, value: (p) => (distance(p.eyeInnerL, p.eyeInnerR) / distance(p.eyeOuterL, p.eyeOuterR)) * 100, lines: [['eyeInnerL', 'eyeInnerR']] },
-  { id: 'eyeTilt', view: 'front', label: 'Eye tilt', explain: 'How much higher the outer eye corners are than the inner ones.', unit: '°', norm: norm([5.05, 2.47], [6.1, 2.85]), source: 'manipal', value: eyeTilt, lines: [['eyeInnerL', 'eyeOuterL'], ['eyeInnerR', 'eyeOuterR']] },
-  { id: 'eyesToNose', view: 'front', label: 'Eye gap to nose width', explain: 'Gap between the eyes, divided by the width of the nose.', unit: '×', norm: norm([0.89, 0.13], [1.01, 0.11]), source: 'granada', value: (p) => distance(p.eyeInnerL, p.eyeInnerR) / distance(p.noseL, p.noseR), lines: [['eyeInnerL', 'eyeInnerR'], ['noseL', 'noseR']] },
-  { id: 'mouthToNose', view: 'front', label: 'Mouth to nose width', explain: 'Width of the mouth, divided by the width of the nose.', unit: '×', norm: norm([1.4, 0.18], [1.52, 0.16]), source: 'granada', derived: true, value: (p) => distance(p.mouthL, p.mouthR) / distance(p.noseL, p.noseR), lines: [['mouthL', 'mouthR'], ['noseL', 'noseR']] },
-  { id: 'lips', view: 'front', label: 'Lip fullness', explain: 'Height of the lips, divided by the width of the mouth.', unit: '×', norm: norm([0.26, 0.08], [0.25, 0.06]), source: 'granada', value: (p) => distance(p.lipTop, p.lipBottom) / distance(p.mouthL, p.mouthR), lines: [['lipTop', 'lipBottom'], ['mouthL', 'mouthR']] },
-  { id: 'jawWidth', view: 'front', label: 'Jaw width', explain: 'Width at the jaw corners, as a share of the width of the face.', unit: '%', norm: norm([84.1, 5.7], [83.9, 7.2]), source: 'granada', derived: true, value: (p) => (distance(p.jawL, p.jawR) / distance(p.faceL, p.faceR)) * 100, lines: [['jawL', 'jawR'], ['faceL', 'faceR']] },
-  { id: 'neck', view: 'front', label: 'Neck width', explain: 'Width of the neck, as a share of the jaw width.', unit: '%', value: (p) => (distance(p.neckL, p.neckR) / distance(p.jawL, p.jawR)) * 100, lines: [['neckL', 'neckR'], ['jawL', 'jawR']] },
+  // Front: proportions
+  { id: 'upperThird', view: 'front', group: 'proportions', label: 'Upper third', explain: 'Hairline to brows, as a share of the whole face.', unit: '%', norm: norm([25.5, 2.2], [28.8, 2.5]), source: 'shiraz', derived: true, value: (p) => third(p, 'hairline', 'glabella'), lines: [['hairline', 'glabella']] },
+  { id: 'middleThird', view: 'front', group: 'proportions', label: 'Middle third', explain: 'Brows to the base of the nose, as a share of the whole face.', unit: '%', norm: norm([37.4, 2.4], [35.6, 2]), source: 'shiraz', derived: true, value: (p) => third(p, 'glabella', 'noseBase'), lines: [['glabella', 'noseBase']] },
+  { id: 'lowerThird', view: 'front', group: 'proportions', label: 'Lower third', explain: 'Base of the nose to the chin, as a share of the whole face.', unit: '%', norm: norm([37.1, 2.7], [35.6, 2]), source: 'shiraz', derived: true, value: (p) => third(p, 'noseBase', 'chin'), lines: [['noseBase', 'chin']] },
+  { id: 'faceRatio', view: 'front', group: 'proportions', label: 'Face height to width', explain: 'Nose bridge to chin, divided by the width of the face.', unit: '×', norm: pair(NIOSH.height, NIOSH.face), source: 'niosh', derived: true, value: (p) => height(p, 'nasion', 'chin') / faceWidth(p), lines: [['nasion', 'chin'], ['faceL', 'faceR']] },
+  { id: 'lowerShare', view: 'front', group: 'proportions', label: 'Lower face share', explain: 'Nose base to chin, as a share of nose bridge to chin.', unit: '%', norm: norm([55.72, 2.83], [56.9, 2.1]), source: 'shiraz', value: (p) => (height(p, 'noseBase', 'chin') / height(p, 'nasion', 'chin')) * 100, lines: [['noseBase', 'chin'], ['nasion', 'noseBase']] },
+  { id: 'foreheadWidth', view: 'front', group: 'proportions', label: 'Forehead width', explain: 'Width beside the brows, as a share of the width of the face.', unit: '%', value: (p) => (distance(p.templeL, p.templeR) / faceWidth(p)) * 100, lines: [['templeL', 'templeR'], ['faceL', 'faceR']] },
+  { id: 'eyesInFace', view: 'front', group: 'proportions', label: 'Eye line in the face', explain: 'Outer eye corners, as a share of the width of the face.', unit: '%', norm: share([[90.4, 4.68], [134.97, 5.44]], [[86.58, 3.2], [128.22, 6.37]], 100), source: 'granada', derived: true, value: (p) => (distance(p.eyeOuterL, p.eyeOuterR) / faceWidth(p)) * 100, lines: [['eyeOuterL', 'eyeOuterR'], ['faceL', 'faceR']] },
+  { id: 'fwhr', view: 'front', group: 'proportions', label: 'Width to upper face height', explain: 'Width of the face, divided by brow to upper lip (often called FWHR).', unit: '×', value: (p) => faceWidth(p) / height(p, 'glabella', 'lipTop'), lines: [['faceL', 'faceR'], ['glabella', 'lipTop']] },
 
-  { id: 'nasofrontal', view: 'side', label: 'Forehead to nose', explain: 'Angle at the nose bridge (nasofrontal angle).', unit: '°', norm: norm([138.2, 7.86], [140.7, 5.1]), source: 'shiraz', value: (p) => angleAt(p.glabella, p.nasion, p.noseTip), lines: [['glabella', 'nasion'], ['nasion', 'noseTip']] },
-  { id: 'noseAngle', view: 'side', label: 'Nose tip angle', explain: 'Angle between the bridge and the underside of the nose. Smaller means the nose sticks out more.', unit: '°', norm: norm([79.6, 5.1], [84.7, 4.9]), source: 'shiraz', value: (p) => between(p.nasion.x - p.noseTip.x, p.nasion.y - p.noseTip.y, p.noseBase.x - p.columella.x, p.noseBase.y - p.columella.y), lines: [['nasion', 'noseTip'], ['columella', 'noseBase']] },
-  { id: 'nasolabial', view: 'side', label: 'Nose to upper lip', explain: 'Angle under the nose (nasolabial angle).', unit: '°', norm: norm([107.28, 11.96], [111.2, 7.9]), source: 'shiraz', value: (p) => angleAt(p.columella, p.noseBase, p.lipUpper), lines: [['columella', 'noseBase'], ['noseBase', 'lipUpper']] },
-  { id: 'mentolabial', view: 'side', label: 'Lower lip to chin', explain: 'Angle in the fold above the chin (mentolabial angle).', unit: '°', norm: norm([129.3, 7.23], [132.2, 9.5]), source: 'shiraz', value: (p) => angleAt(p.lipLower, p.chinFold, p.pogonion), lines: [['lipLower', 'chinFold'], ['chinFold', 'pogonion']] },
-  { id: 'convexity', view: 'side', label: 'Profile convexity', explain: 'Forehead, base of the nose and chin. 180° is a straight profile.', unit: '°', norm: norm([165.17, 4.51], [165.9, 4.1]), source: 'shiraz', value: convexity, lines: [['glabella', 'noseBase'], ['noseBase', 'pogonion']] },
-  { id: 'totalConvexity', view: 'side', label: 'Profile with nose', explain: 'Forehead, nose tip and chin. Smaller means a more projected nose.', unit: '°', norm: norm([137.85, 3.95], [139.2, 4]), source: 'shiraz', value: (p) => angleAt(p.glabella, p.noseTip, p.pogonion), lines: [['glabella', 'noseTip'], ['noseTip', 'pogonion']] },
-  { id: 'middleAngle', view: 'side', label: 'Midface height', explain: 'Nose bridge to nose base, seen from the ear.', unit: '°', norm: norm([27.01, 2.33], [28.9, 2.4]), source: 'shiraz', value: (p) => angleAt(p.nasion, p.tragus, p.noseBase), lines: [['tragus', 'nasion'], ['tragus', 'noseBase']] },
-  { id: 'lowerAngle', view: 'side', label: 'Lower face height', explain: 'Nose base to chin, seen from the ear.', unit: '°', norm: norm([37.44, 2.61], [35.3, 2.6]), source: 'shiraz', value: (p) => angleAt(p.noseBase, p.tragus, p.menton), lines: [['tragus', 'noseBase'], ['tragus', 'menton']] },
-  { id: 'jawAngle', view: 'side', label: 'Jaw angle', explain: 'Ear, jaw corner and chin (gonial angle). The average comes from X-rays, so compare it loosely.', unit: '°', norm: same(124.19, 6.85), source: 'nepal', value: (p) => angleAt(p.tragus, p.gonion, p.menton), lines: [['tragus', 'gonion'], ['gonion', 'menton']] },
-  { id: 'neckAngle', view: 'side', label: 'Chin to neck', explain: 'Angle between the face and the underside of the chin (cervicomental angle).', unit: '°', norm: norm([100.44, 8.3], [97.2, 5.6]), source: 'shiraz', value: (p) => between(p.glabella.x - p.pogonion.x, p.glabella.y - p.pogonion.y, p.throat.x - p.menton.x, p.throat.y - p.menton.y), lines: [['glabella', 'pogonion'], ['menton', 'throat']] },
-  { id: 'lipLine', view: 'side', label: 'Lower lip to E-line', explain: 'Distance from the line between nose tip and chin, as a share of that line. Minus means behind it.', unit: '%', value: lipToLine, lines: [['noseTip', 'pogonion']] },
+  // Front: eyes and brows
+  { id: 'eyeSpacing', view: 'front', group: 'eyes', label: 'Eye spacing', explain: 'Gap between the inner corners, as a share of the outer corners.', unit: '%', norm: pair(COLOGNE.inner, COLOGNE.outer, 100), source: 'cologne', derived: true, value: (p) => (distance(p.eyeInnerL, p.eyeInnerR) / distance(p.eyeOuterL, p.eyeOuterR)) * 100, lines: [['eyeInnerL', 'eyeInnerR']] },
+  { id: 'eyeToGap', view: 'front', group: 'eyes', label: 'Eye width to gap', explain: 'Width of one eye, divided by the gap between the eyes. 1 means the gap is one eye wide.', unit: '×', norm: pair(COLOGNE.eye, COLOGNE.inner), source: 'cologne', derived: true, value: (p) => eyeWidth(p) / distance(p.eyeInnerL, p.eyeInnerR), lines: [...eyeLines, ['eyeInnerL', 'eyeInnerR']] },
+  { id: 'eyeOpening', view: 'front', group: 'eyes', label: 'Eye height to width', explain: 'How open the eyes are, compared with their width.', unit: '%', norm: pair(COLOGNE.lids, COLOGNE.eye, 100), source: 'cologne', derived: true, value: (p) => both((s) => distance(p[`lidTop${s}`], p[`lidLow${s}`]) / distance(p[`eyeInner${s}`], p[`eyeOuter${s}`])) * 100, lines: [['lidTopL', 'lidLowL'], ['lidTopR', 'lidLowR'], ...eyeLines] },
+  { id: 'eyeTilt', view: 'front', group: 'eyes', label: 'Eye tilt', explain: 'How much higher the outer eye corners are than the inner ones (canthal tilt).', unit: '°', norm: norm([5.05, 2.47], [6.1, 2.85]), source: 'manipal', value: eyeTilt, lines: eyeLines },
+  { id: 'innerCorner', view: 'front', group: 'eyes', label: 'Inner eye corner', explain: 'Angle of the lids at the inner corner.', unit: '°', value: (p) => both((s) => angleAt(p[`lidTop${s}`], p[`eyeInner${s}`], p[`lidLow${s}`])), lines: [['eyeInnerL', 'lidTopL'], ['eyeInnerL', 'lidLowL'], ['eyeInnerR', 'lidTopR'], ['eyeInnerR', 'lidLowR']] },
+  { id: 'outerCorner', view: 'front', group: 'eyes', label: 'Outer eye corner', explain: 'Angle of the lids at the outer corner.', unit: '°', value: (p) => both((s) => angleAt(p[`lidTop${s}`], p[`eyeOuter${s}`], p[`lidLow${s}`])), lines: [['eyeOuterL', 'lidTopL'], ['eyeOuterL', 'lidLowL'], ['eyeOuterR', 'lidTopR'], ['eyeOuterR', 'lidLowR']] },
+  { id: 'pupils', view: 'front', group: 'eyes', label: 'Pupil distance', explain: 'Distance between the pupils, as a share of the width of the face.', unit: '%', norm: pair(NIOSH.pupils, NIOSH.face, 100), source: 'niosh', derived: true, value: (p) => (distance(p.pupilL, p.pupilR) / faceWidth(p)) * 100, lines: [['pupilL', 'pupilR'], ['faceL', 'faceR']] },
+  { id: 'browHeight', view: 'front', group: 'eyes', label: 'Brow height', explain: 'Upper lid to the middle of the brow, as a share of the eye width.', unit: '%', norm: pair(COLOGNE.brow, COLOGNE.eye, 100), source: 'cologne', derived: true, value: (p) => both((s) => distance(p[`lidTop${s}`], middle(p[`browTop${s}`], p[`browLow${s}`])) / distance(p[`eyeInner${s}`], p[`eyeOuter${s}`])) * 100, lines: [['lidTopL', 'browLowL'], ['lidTopR', 'browLowR']] },
+  { id: 'browThickness', view: 'front', group: 'eyes', label: 'Brow thickness', explain: 'Height of the brow above the pupil, as a share of the eye width.', unit: '%', value: (p) => both((s) => distance(p[`browTop${s}`], p[`browLow${s}`]) / distance(p[`eyeInner${s}`], p[`eyeOuter${s}`])) * 100, lines: [['browTopL', 'browLowL'], ['browTopR', 'browLowR']] },
+  { id: 'browTilt', view: 'front', group: 'eyes', label: 'Brow tilt', explain: 'How much the brow rises from the inner end to its peak.', unit: '°', value: (p) => { const eyes = Math.atan2(p.eyeOuterR.y - p.eyeOuterL.y, p.eyeOuterR.x - p.eyeOuterL.x); const rise = (from: Point, to: Point) => Math.atan2(from.y - to.y, Math.abs(to.x - from.x)); return degrees((rise(p.browInL, p.browPeakL) - eyes + rise(p.browInR, p.browPeakR) + eyes) / 2) }, lines: [['browInL', 'browPeakL'], ['browInR', 'browPeakR']] },
+
+  // Front: nose
+  { id: 'noseWidth', view: 'front', group: 'nose', label: 'Nose width', explain: 'Width of the nose, as a share of the width of the face.', unit: '%', norm: pair(NIOSH.nose, NIOSH.face, 100), source: 'niosh', derived: true, value: (p) => (noseWidth(p) / faceWidth(p)) * 100, lines: [['noseL', 'noseR'], ['faceL', 'faceR']] },
+  { id: 'noseLength', view: 'front', group: 'nose', label: 'Nose length', explain: 'Nose bridge to nose base, as a share of nose bridge to chin.', unit: '%', norm: pair(NIOSH.noseHeight, NIOSH.height, 100), source: 'niosh', derived: true, value: (p) => (height(p, 'nasion', 'noseBase') / height(p, 'nasion', 'chin')) * 100, lines: [['nasion', 'noseBase']] },
+  { id: 'noseShape', view: 'front', group: 'nose', label: 'Nose width to length', explain: 'Width of the nose, as a share of its length (nasal index).', unit: '%', norm: pair(NIOSH.nose, NIOSH.noseHeight, 100), source: 'niosh', derived: true, value: (p) => (noseWidth(p) / height(p, 'nasion', 'noseBase')) * 100, lines: [['noseL', 'noseR'], ['nasion', 'noseBase']] },
+  { id: 'eyesToNose', view: 'front', group: 'nose', label: 'Eye gap to nose width', explain: 'Gap between the eyes, divided by the width of the nose.', unit: '×', norm: norm([0.89, 0.13], [1.01, 0.11]), source: 'granada', value: (p) => distance(p.eyeInnerL, p.eyeInnerR) / noseWidth(p), lines: [['eyeInnerL', 'eyeInnerR'], ['noseL', 'noseR']] },
+  { id: 'noseCenter', view: 'front', group: 'nose', label: 'Nose off center', explain: 'How far the nose tip is from the middle line, as a share of the face width. A turned head adds to it.', unit: '%', value: (p) => offCenter(p, 'noseTipFront'), lines: [['glabella', 'noseTipFront']] },
+
+  // Front: mouth
+  { id: 'mouthWidth', view: 'front', group: 'mouth', label: 'Mouth width', explain: 'Width of the mouth, as a share of the width of the face.', unit: '%', norm: pair(NIOSH.mouth, NIOSH.face, 100), source: 'niosh', derived: true, value: (p) => (mouthWidth(p) / faceWidth(p)) * 100, lines: [['mouthL', 'mouthR'], ['faceL', 'faceR']] },
+  { id: 'mouthToNose', view: 'front', group: 'mouth', label: 'Mouth to nose width', explain: 'Width of the mouth, divided by the width of the nose.', unit: '×', norm: pair(NIOSH.mouth, NIOSH.nose), source: 'niosh', derived: true, value: (p) => mouthWidth(p) / noseWidth(p), lines: [['mouthL', 'mouthR'], ['noseL', 'noseR']] },
+  { id: 'mouthToPupils', view: 'front', group: 'mouth', label: 'Mouth to pupil distance', explain: 'Width of the mouth, as a share of the distance between the pupils.', unit: '%', norm: pair(NIOSH.mouth, NIOSH.pupils, 100), source: 'niosh', derived: true, value: (p) => (mouthWidth(p) / distance(p.pupilL, p.pupilR)) * 100, lines: [['mouthL', 'mouthR'], ['pupilL', 'pupilR']] },
+  { id: 'lips', view: 'front', group: 'mouth', label: 'Lip fullness', explain: 'Height of the lips, divided by the width of the mouth.', unit: '×', norm: norm([0.26, 0.08], [0.25, 0.06]), source: 'granada', value: (p) => distance(p.lipTop, p.lipBottom) / mouthWidth(p), lines: [['lipTop', 'lipBottom'], ['mouthL', 'mouthR']] },
+  { id: 'lipBalance', view: 'front', group: 'mouth', label: 'Lower to upper lip', explain: 'Height of the lower lip, divided by the upper lip.', unit: '×', norm: pair(SHIRAZ.lipRedLow, SHIRAZ.lipRedTop), source: 'shiraz', derived: true, value: (p) => distance(p.lipBottom, p.lipLine) / distance(p.lipTop, p.lipLine), lines: [['lipTop', 'lipLine'], ['lipLine', 'lipBottom']] },
+  { id: 'philtrumWidth', view: 'front', group: 'mouth', label: 'Cupid\'s bow width', explain: 'Distance between the two peaks of the upper lip, as a share of the mouth.', unit: '%', value: (p) => (distance(p.bowL, p.bowR) / mouthWidth(p)) * 100, lines: [['bowL', 'bowR'], ['mouthL', 'mouthR']] },
+  { id: 'mouthPlace', view: 'front', group: 'mouth', label: 'Mouth position', explain: 'Mouth to chin, as a share of nose base to chin.', unit: '%', norm: norm([67.56, 2.51], [67.3, 2]), source: 'shiraz', value: (p) => (height(p, 'lipLine', 'chin') / height(p, 'noseBase', 'chin')) * 100, lines: [['lipLine', 'chin'], ['noseBase', 'lipLine']] },
+  { id: 'philtrumLength', view: 'front', group: 'mouth', label: 'Nose to lip distance', explain: 'Nose base to the upper lip, as a share of nose base to chin.', unit: '%', norm: share([SHIRAZ.philtrum[0], [64.7, 6.36]], [SHIRAZ.philtrum[1], [61.1, 4]], 100), source: 'shiraz', derived: true, value: (p) => (height(p, 'noseBase', 'lipTop') / height(p, 'noseBase', 'chin')) * 100, lines: [['noseBase', 'lipTop']] },
+  { id: 'mouthTilt', view: 'front', group: 'mouth', label: 'Mouth corners', explain: 'How far the corners are above (+) or below (-) the middle of the mouth, as a share of its width.', unit: '%', value: (p) => (both((s) => raised(p, `mouth${s}`, 'lipLine')) / mouthWidth(p)) * 100, lines: [['mouthL', 'lipLine'], ['lipLine', 'mouthR']] },
+
+  // Front: jaw and chin
+  { id: 'jawWidth', view: 'front', group: 'jaw', label: 'Jaw width', explain: 'Width at the jaw corners, as a share of the width of the face.', unit: '%', norm: pair(NIOSH.jaw, NIOSH.face, 100), source: 'niosh', derived: true, value: (p) => (jawWidth(p) / faceWidth(p)) * 100, lines: [['jawL', 'jawR'], ['faceL', 'faceR']] },
+  { id: 'jawToEyes', view: 'front', group: 'jaw', label: 'Jaw to eye width', explain: 'Width at the jaw corners, divided by the outer eye corners.', unit: '×', norm: norm([1.26, 0.08], [1.24, 0.09]), source: 'granada', value: (p) => jawWidth(p) / distance(p.eyeOuterL, p.eyeOuterR), lines: [['jawL', 'jawR'], ['eyeOuterL', 'eyeOuterR']] },
+  { id: 'jawToForehead', view: 'front', group: 'jaw', label: 'Jaw to forehead width', explain: 'Width at the jaw corners, divided by the width beside the brows.', unit: '×', value: (p) => jawWidth(p) / distance(p.templeL, p.templeR), lines: [['jawL', 'jawR'], ['templeL', 'templeR']] },
+  { id: 'faceToJaw', view: 'front', group: 'jaw', label: 'Face height to jaw width', explain: 'Nose bridge to chin, divided by the jaw width.', unit: '×', norm: norm([1.06, 0.09], [1.12, 0.09]), source: 'granada', value: (p) => height(p, 'nasion', 'chin') / jawWidth(p), lines: [['nasion', 'chin'], ['jawL', 'jawR']] },
+  { id: 'lowerToJaw', view: 'front', group: 'jaw', label: 'Lower face to jaw width', explain: 'Nose base to chin, divided by the jaw width.', unit: '×', norm: norm([0.59, 0.08], [0.62, 0.06]), source: 'granada', value: (p) => height(p, 'noseBase', 'chin') / jawWidth(p), lines: [['noseBase', 'chin'], ['jawL', 'jawR']] },
+  { id: 'jawSlope', view: 'front', group: 'jaw', label: 'Jaw slope', explain: 'Angle at the chin between the two jaw corners. Smaller means a more pointed face.', unit: '°', value: (p) => angleAt(p.jawL, p.chin, p.jawR), lines: [['jawL', 'chin'], ['chin', 'jawR']] },
+  { id: 'chinCenter', view: 'front', group: 'jaw', label: 'Chin off center', explain: 'How far the chin is from the middle line, as a share of the face width. A turned head adds to it.', unit: '%', value: (p) => offCenter(p, 'chin'), lines: [['glabella', 'chin']] },
+  { id: 'neck', view: 'front', group: 'jaw', label: 'Neck to jaw width', explain: 'Width of the neck, as a share of the jaw width.', unit: '%', value: (p) => (distance(p.neckL, p.neckR) / jawWidth(p)) * 100, lines: [['neckL', 'neckR'], ['jawL', 'jawR']] },
+  { id: 'neckToFace', view: 'front', group: 'jaw', label: 'Neck to face width', explain: 'Width of the neck, as a share of the width of the face.', unit: '%', value: (p) => (distance(p.neckL, p.neckR) / faceWidth(p)) * 100, lines: [['neckL', 'neckR'], ['faceL', 'faceR']] },
+
+  // Side: nose
+  { id: 'nasofrontal', view: 'side', group: 'nose', label: 'Forehead to nose angle', explain: 'Angle at the nose bridge (nasofrontal angle).', unit: '°', norm: norm([138.2, 7.86], [140.7, 5.1]), source: 'shiraz', croatia: { male: 136.38, female: 139.11 }, value: (p) => angleAt(p.glabella, p.nasion, p.noseTip), lines: [['glabella', 'nasion'], ['nasion', 'noseTip']] },
+  { id: 'dorsum', view: 'side', group: 'nose', label: 'Nose bridge line', explain: 'Straightness of the bridge. 180° is straight, more is a bump, less is a curve inward.', unit: '°', norm: norm([183.3, 5.5], [180, 4.3]), source: 'shiraz', value: (p) => { const angle = angleAt(p.nasion, p.dorsum, p.noseTip); return ahead(p, 'dorsum', 'nasion', 'noseTip') >= 0 ? 360 - angle : angle }, lines: [['nasion', 'dorsum'], ['dorsum', 'noseTip']] },
+  { id: 'noseAngle', view: 'side', group: 'nose', label: 'Nose tip angle', explain: 'Angle between the bridge and the underside of the nose.', unit: '°', norm: norm([79.6, 5.1], [84.7, 4.9]), source: 'shiraz', croatia: { male: 79.85, female: 84.12 }, value: (p) => between(p.nasion.x - p.noseTip.x, p.nasion.y - p.noseTip.y, p.noseBase.x - p.columella.x, p.noseBase.y - p.columella.y), lines: [['nasion', 'noseTip'], ['columella', 'noseBase']] },
+  { id: 'nasolabial', view: 'side', group: 'nose', label: 'Nose to upper lip angle', explain: 'Angle under the nose (nasolabial angle).', unit: '°', norm: norm([107.28, 11.96], [111.2, 7.9]), source: 'shiraz', croatia: { male: 105.42, female: 109.39 }, value: (p) => angleAt(p.columella, p.noseBase, p.lipUpper), lines: [['columella', 'noseBase'], ['noseBase', 'lipUpper']] },
+  { id: 'noseDepth', view: 'side', group: 'nose', label: 'Nose projection', explain: 'Nose base to nose tip, as a share of the nose length.', unit: '%', norm: pair(NIOSH.noseDepth, NIOSH.noseHeight, 100), source: 'niosh', derived: true, value: (p) => (distance(p.noseBase, p.noseTip) / distance(p.nasion, p.noseBase)) * 100, lines: [['noseBase', 'noseTip'], ['nasion', 'noseBase']] },
+  { id: 'wingDepth', view: 'side', group: 'nose', label: 'Nose depth from the wing', explain: 'Nose wing to nose tip, as a share of the nose length. Similar to the Goode ratio.', unit: '%', norm: pair(SHIRAZ.nasalDepth, SHIRAZ.nose, 100), source: 'shiraz', derived: true, value: (p) => (distance(p.alar, p.noseTip) / distance(p.nasion, p.noseBase)) * 100, lines: [['alar', 'noseTip'], ['nasion', 'noseBase']] },
+  { id: 'nasofacial', view: 'side', group: 'nose', label: 'Nose to face angle', explain: 'Angle between the bridge and the line from forehead to chin (nasofacial angle).', unit: '°', value: (p) => between(p.noseTip.x - p.nasion.x, p.noseTip.y - p.nasion.y, p.pogonion.x - p.glabella.x, p.pogonion.y - p.glabella.y), lines: [['nasion', 'noseTip'], ['glabella', 'pogonion']] },
+
+  // Side: mouth
+  { id: 'upperLipAhead', view: 'side', group: 'mouth', label: 'Upper lip projection', explain: 'How far the upper lip is in front of the line from nose base to chin fold, as a share of the nose length.', unit: '%', norm: pair(SHIRAZ.upperAhead, SHIRAZ.nose, 100), source: 'shiraz', derived: true, value: (p) => (ahead(p, 'lipUpper', 'noseBase', 'chinFold') / distance(p.nasion, p.noseBase)) * 100, lines: [['noseBase', 'chinFold']] },
+  { id: 'lowerLipAhead', view: 'side', group: 'mouth', label: 'Lower lip projection', explain: 'How far the lower lip is in front of the line from nose base to chin fold, as a share of the nose length.', unit: '%', norm: pair(SHIRAZ.lowerAhead, SHIRAZ.nose, 100), source: 'shiraz', derived: true, value: (p) => (ahead(p, 'lipLower', 'noseBase', 'chinFold') / distance(p.nasion, p.noseBase)) * 100, lines: [['noseBase', 'chinFold']] },
+  { id: 'upperLipLine', view: 'side', group: 'mouth', label: 'Upper lip to E-line', explain: 'Distance from the line between nose tip and chin, as a share of that line. Minus means behind it.', unit: '%', value: (p) => (ahead(p, 'lipUpper', 'noseTip', 'pogonion') / distance(p.noseTip, p.pogonion)) * 100, lines: [['noseTip', 'pogonion']] },
+  { id: 'lipLine', view: 'side', group: 'mouth', label: 'Lower lip to E-line', explain: 'Distance from the line between nose tip and chin, as a share of that line. Minus means behind it.', unit: '%', value: (p) => (ahead(p, 'lipLower', 'noseTip', 'pogonion') / distance(p.noseTip, p.pogonion)) * 100, lines: [['noseTip', 'pogonion']] },
+
+  // Side: jaw and chin
+  { id: 'mentolabial', view: 'side', group: 'jaw', label: 'Lower lip to chin angle', explain: 'Angle in the fold above the chin (mentolabial angle).', unit: '°', norm: norm([129.3, 7.23], [132.2, 9.5]), source: 'shiraz', croatia: { male: 129.26, female: 134.5 }, value: (p) => angleAt(p.lipLower, p.chinFold, p.pogonion), lines: [['lipLower', 'chinFold'], ['chinFold', 'pogonion']] },
+  { id: 'chinAhead', view: 'side', group: 'jaw', label: 'Chin projection', explain: 'How far the chin is in front of the line from nose base to chin fold, as a share of the nose length.', unit: '%', norm: pair(SHIRAZ.chinAhead, SHIRAZ.nose, 100), source: 'shiraz', derived: true, value: (p) => (ahead(p, 'pogonion', 'noseBase', 'chinFold') / distance(p.nasion, p.noseBase)) * 100, lines: [['noseBase', 'chinFold'], ['chinFold', 'pogonion']] },
+  { id: 'jawAngle', view: 'side', group: 'jaw', label: 'Jaw angle', explain: 'Ear, jaw corner and chin (gonial angle). The average comes from X-rays, so compare it loosely.', unit: '°', norm: norm([124.19, 6.85], [124.19, 6.85]), source: 'nepal', value: (p) => angleAt(p.tragus, p.gonion, p.menton), lines: [['tragus', 'gonion'], ['gonion', 'menton']] },
+  { id: 'neckAngle', view: 'side', group: 'jaw', label: 'Chin to neck angle', explain: 'Angle between the face and the underside of the chin (cervicomental angle).', unit: '°', norm: norm([100.44, 8.3], [97.2, 5.6]), source: 'shiraz', value: (p) => between(p.glabella.x - p.pogonion.x, p.glabella.y - p.pogonion.y, p.throat.x - p.menton.x, p.throat.y - p.menton.y), lines: [['glabella', 'pogonion'], ['menton', 'throat']] },
+  { id: 'chinHeight', view: 'side', group: 'jaw', label: 'Chin height', explain: 'Fold to bottom of the chin, divided by nose base to upper lip.', unit: '×', norm: pair(SHIRAZ.chin, SHIRAZ.philtrum), source: 'shiraz', derived: true, value: (p) => distance(p.chinFold, p.menton) / distance(p.noseBase, p.lipUpper), lines: [['chinFold', 'menton'], ['noseBase', 'lipUpper']] },
+  { id: 'jawShape', view: 'side', group: 'jaw', label: 'Jaw height to length', explain: 'Ear to jaw corner, divided by jaw corner to chin.', unit: '×', value: (p) => distance(p.tragus, p.gonion) / distance(p.gonion, p.menton), lines: [['tragus', 'gonion'], ['gonion', 'menton']] },
+  { id: 'throatLength', view: 'side', group: 'jaw', label: 'Chin to throat length', explain: 'Bottom of the chin to the throat corner, as a share of nose bridge to chin.', unit: '%', value: (p) => (distance(p.menton, p.throat) / distance(p.nasion, p.menton)) * 100, lines: [['menton', 'throat']] },
+
+  // Side: whole profile
+  { id: 'convexity', view: 'side', group: 'profile', label: 'Profile convexity', explain: 'Forehead, base of the nose and chin. 180° is a straight profile.', unit: '°', norm: norm([165.17, 4.51], [165.9, 4.1]), source: 'shiraz', value: convexity, lines: [['glabella', 'noseBase'], ['noseBase', 'pogonion']] },
+  { id: 'totalConvexity', view: 'side', group: 'profile', label: 'Profile with nose', explain: 'Forehead, nose tip and chin. Smaller means a more projected nose.', unit: '°', norm: norm([137.85, 3.95], [139.2, 4]), source: 'shiraz', value: (p) => angleAt(p.glabella, p.noseTip, p.pogonion), lines: [['glabella', 'noseTip'], ['noseTip', 'pogonion']] },
+  { id: 'middleAngle', view: 'side', group: 'profile', label: 'Midface height', explain: 'Nose bridge to nose base, seen from the ear.', unit: '°', norm: norm([27.01, 2.33], [28.9, 2.4]), source: 'shiraz', value: (p) => angleAt(p.nasion, p.tragus, p.noseBase), lines: [['tragus', 'nasion'], ['tragus', 'noseBase']] },
+  { id: 'lowerAngle', view: 'side', group: 'profile', label: 'Lower face height', explain: 'Nose base to chin, seen from the ear.', unit: '°', norm: norm([37.44, 2.61], [35.3, 2.6]), source: 'shiraz', value: (p) => angleAt(p.noseBase, p.tragus, p.menton), lines: [['tragus', 'noseBase'], ['tragus', 'menton']] },
+  { id: 'faceDepth', view: 'side', group: 'profile', label: 'Face depth', explain: 'Ear to nose base, as a share of nose bridge to chin.', unit: '%', norm: pair(SHIRAZ.depth, SHIRAZ.height, 100), source: 'shiraz', derived: true, value: (p) => (distance(p.tragus, p.noseBase) / distance(p.nasion, p.menton)) * 100, lines: [['tragus', 'noseBase'], ['nasion', 'menton']] },
+  { id: 'nasomental', view: 'side', group: 'profile', label: 'Nose to chin angle', explain: 'Nose bridge, nose tip and chin (nasomental angle).', unit: '°', value: (p) => angleAt(p.nasion, p.noseTip, p.pogonion), lines: [['nasion', 'noseTip'], ['noseTip', 'pogonion']] },
 ]
 
-export type Measured = { id: string; view: View; label: string; explain: string; text: string; average?: string; z?: number; score?: number; derived?: boolean; source?: SourceId; lines: [string, string][] }
+export type Measured = Pick<Definition, 'id' | 'view' | 'group' | 'label' | 'explain' | 'unit' | 'derived' | 'source' | 'lines'> & {
+  value: number
+  text: string
+  average?: string
+  range?: string
+  croatia?: string
+  z?: number
+  score?: number
+  /** The unchecked point that keeps this from being scored. */
+  unsure?: string
+  /** How much the value moves between readings of the same photo. */
+  wobble?: string
+}
 
 const format = (value: number, unit: Definition['unit']) => (unit === '×' ? value.toFixed(2) : `${value.toFixed(unit === '°' ? 0 : 1)}${unit}`)
 
@@ -114,14 +247,22 @@ const format = (value: number, unit: Definition['unit']) => (unit === '×' ? val
  */
 export const scoreFor = (z: number) => Math.round(100 * Math.exp(-((z / 2) ** 2)))
 
-export function measure(view: View, points: Points, reference: Reference): Measured[] {
-  return DEFINITIONS.filter((item) => item.view === view).map(({ id, label, explain, unit, norm: norms, derived, source, value, lines }) => {
-    const result = value(points)
-    const base = { id, view, label, explain, text: format(result, unit), derived, source, lines }
+/** `guessed` holds points nobody has checked yet. Whatever needs one of them is shown but not scored. */
+export function measure(view: View, points: Points, reference: Reference, readings: Points[] = [], guessed: string[] = []): Measured[] {
+  return DEFINITIONS.filter((item) => item.view === view).map(({ id, group, label, explain, unit, norm: norms, derived, source, croatia, value, lines }) => {
+    let unsure: string | undefined
+    const result = value(new Proxy(points, { get: (all, point: string) => {
+      if (guessed.includes(point)) unsure = point
+      return all[point]
+    } }))
+    const others = readings.map(value)
+    const spread = others.length > 1 ? Math.sqrt(others.reduce((sum, other) => sum + (other - result) ** 2, 0) / others.length) : undefined
+    const base = { id, view, group, label, explain, unit, value: result, text: format(result, unit), derived, source, lines, wobble: spread === undefined ? undefined : format(spread, unit) }
     if (!norms) return base
+    if (unsure) return { ...base, unsure, average: format(norms[reference].mean, unit) }
     const { mean, sd } = norms[reference]
     const z = (result - mean) / sd
-    return { ...base, average: format(mean, unit), z, score: scoreFor(z) }
+    return { ...base, average: format(mean, unit), range: `${format(mean - sd, unit)} to ${format(mean + sd, unit)}`, croatia: croatia && format(croatia[reference], unit), z, score: scoreFor(z) }
   })
 }
 
@@ -152,16 +293,19 @@ export const NORWOOD = [
 
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 
-export type Rating = { overall: number; harmony: number; front: number; side: number; skin?: number; hair?: number }
+export type Rating = { overall: number; harmony: number; groups: Partial<Record<Group, number>>; skin?: number; hair?: number }
 
-/** Every scored measurement in a view counts the same. Harmony is 70 parts, skin 20 and hair 10. */
+/** Measurements count the same inside a group, and groups count the same in harmony. Then harmony is 70 parts, skin 20 and hair 10. */
 export function rate(measured: Measured[], skin?: number, hair?: number): Rating {
-  const view = (name: View) => average(measured.filter((item) => item.view === name && item.score !== undefined).map((item) => item.score!))
-  const [front, side] = [view('front'), view('side')]
-  const harmony = (front + side) / 2
+  const groups: Partial<Record<Group, number>> = {}
+  for (const { id } of GROUPS) {
+    const scores = measured.filter((item) => item.group === id && item.score !== undefined).map((item) => item.score!)
+    if (scores.length) groups[id] = Math.round(average(scores))
+  }
+  const harmony = average(Object.values(groups))
   const parts: [number | undefined, number][] = [[harmony, 70], [skin, 20], [hair, 10]]
   const used = parts.filter((part): part is [number, number] => part[0] !== undefined)
   const overall = used.reduce((sum, [value, weight]) => sum + value * weight, 0) / used.reduce((sum, [, weight]) => sum + weight, 0)
   const round = (value?: number) => (value === undefined ? undefined : Math.round(value))
-  return { overall: Math.round(overall), harmony: Math.round(harmony), front: Math.round(front), side: Math.round(side), skin: round(skin), hair: round(hair) }
+  return { overall: Math.round(overall), harmony: Math.round(harmony), groups, skin: round(skin), hair: round(hair) }
 }

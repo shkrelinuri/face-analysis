@@ -1,57 +1,74 @@
 import type { Point, Points } from './measure.ts'
 
-export type PointInfo = { id: string; label: string; help: string }
+export type PointInfo = { id: string; label: string; help: string; main?: boolean }
+
+/** `main` points are always shown. The rest only appear when someone wants to check every point. */
+const front = (id: string, label: string, help = '', main = false): PointInfo => ({ id, label, help, main })
+const pairOf = (id: string, label: string, help = '', main = false) => [front(`${id}L`, `${label}, left`, help, main), front(`${id}R`, `${label}, right`, help, main)]
 
 export const FRONT_POINTS: PointInfo[] = [
-  { id: 'hairline', label: 'Hairline', help: 'Middle of the forehead, where the hair starts' },
-  { id: 'glabella', label: 'Between the brows', help: 'On the middle line, level with the brows' },
-  { id: 'nasion', label: 'Nose bridge', help: 'Deepest point of the bridge, between the eyes' },
-  { id: 'noseBase', label: 'Base of the nose', help: 'Where the nose meets the upper lip' },
-  { id: 'chin', label: 'Bottom of the chin', help: 'Lowest point of the chin' },
-  { id: 'eyeOuterL', label: 'Outer eye corner, left', help: '' },
-  { id: 'eyeInnerL', label: 'Inner eye corner, left', help: '' },
-  { id: 'eyeInnerR', label: 'Inner eye corner, right', help: '' },
-  { id: 'eyeOuterR', label: 'Outer eye corner, right', help: '' },
-  { id: 'noseL', label: 'Nose edge, left', help: '' },
-  { id: 'noseR', label: 'Nose edge, right', help: '' },
-  { id: 'mouthL', label: 'Mouth corner, left', help: '' },
-  { id: 'mouthR', label: 'Mouth corner, right', help: '' },
-  { id: 'lipTop', label: 'Top of the lips', help: '' },
-  { id: 'lipBottom', label: 'Bottom of the lips', help: '' },
-  { id: 'faceL', label: 'Face edge, left', help: 'Beside the ear' },
-  { id: 'faceR', label: 'Face edge, right', help: 'Beside the ear' },
-  { id: 'jawL', label: 'Jaw corner, left', help: '' },
-  { id: 'jawR', label: 'Jaw corner, right', help: '' },
-  { id: 'neckL', label: 'Neck edge, left', help: 'Narrowest part of the neck' },
-  { id: 'neckR', label: 'Neck edge, right', help: 'Narrowest part of the neck' },
+  front('hairline', 'Hairline', 'Middle of the forehead, where the hair starts', true),
+  front('glabella', 'Between the brows', 'On the middle line, level with the brows', true),
+  front('nasion', 'Nose bridge', 'Deepest point of the bridge, between the eyes', true),
+  front('noseTipFront', 'Nose tip', 'Middle of the nose tip'),
+  front('noseBase', 'Base of the nose', 'Where the nose meets the upper lip', true),
+  front('lipTop', 'Top of the lips', 'Middle of the upper lip edge', true),
+  front('lipLine', 'Mouth line', 'Where the lips meet, in the middle'),
+  front('lipBottom', 'Bottom of the lips', 'Middle of the lower lip edge', true),
+  front('chin', 'Bottom of the chin', 'Lowest point of the chin', true),
+  ...pairOf('temple', 'Temple', 'Narrowest part of the forehead, beside the brow'),
+  ...pairOf('browIn', 'Inner brow end'),
+  ...pairOf('browPeak', 'Brow peak', 'Highest point of the brow'),
+  ...pairOf('browTop', 'Top of the brow', 'Above the pupil'),
+  ...pairOf('browLow', 'Bottom of the brow', 'Above the pupil'),
+  ...pairOf('eyeOuter', 'Outer eye corner', '', true),
+  ...pairOf('eyeInner', 'Inner eye corner', '', true),
+  ...pairOf('lidTop', 'Upper lid', 'Middle of the upper lid edge'),
+  ...pairOf('lidLow', 'Lower lid', 'Middle of the lower lid edge'),
+  ...pairOf('pupil', 'Pupil'),
+  ...pairOf('nose', 'Nose edge', 'Widest part of the nose wing', true),
+  ...pairOf('bow', 'Cupid\'s bow peak'),
+  ...pairOf('mouth', 'Mouth corner', '', true),
+  ...pairOf('face', 'Face edge', 'Beside the ear', true),
+  ...pairOf('jaw', 'Jaw corner', '', true),
+  ...pairOf('neck', 'Neck edge', 'Narrowest part of the neck', true),
 ]
 
 const MESH: Record<string, number> = {
-  glabella: 9, nasion: 168, noseBase: 2, chin: 152, eyeOuterL: 33, eyeInnerL: 133, eyeInnerR: 362, eyeOuterR: 263,
-  noseL: 48, noseR: 278, mouthL: 61, mouthR: 291, lipTop: 0, lipBottom: 17, faceL: 234, faceR: 454, jawL: 58, jawR: 288,
+  glabella: 9, nasion: 168, noseTipFront: 1, noseBase: 2, lipTop: 0, lipBottom: 17, chin: 152,
+  templeL: 71, templeR: 301, browInL: 107, browInR: 336, browPeakL: 105, browPeakR: 334, browTopL: 105, browTopR: 334, browLowL: 52, browLowR: 282,
+  eyeOuterL: 33, eyeInnerL: 133, eyeInnerR: 362, eyeOuterR: 263, lidTopL: 159, lidTopR: 386, lidLowL: 145, lidLowR: 374, pupilL: 468, pupilR: 473,
+  noseL: 48, noseR: 278, bowL: 37, bowR: 267, mouthL: 61, mouthR: 291, faceL: 234, faceR: 454, jawL: 58, jawR: 288,
 }
 
-/** Points the model finds, plus a first guess for the hairline and neck, which it does not see. */
-export function frontPoints(landmarks: Point[], width: number, height: number): Points {
+/** What the outline models add: the hair edge and the neck, which the face model does not see. */
+export type FrontExtras = Partial<Record<'hairline' | 'neckL' | 'neckR', Point>>
+
+/** Points from the face model, plus the hairline and neck. Without the outline models those two are a first guess. */
+export function frontPoints(landmarks: Point[], width: number, height: number, extras: FrontExtras = {}): Points {
   const at = (index: number) => ({ x: landmarks[index].x * width, y: landmarks[index].y * height })
   const points: Points = Object.fromEntries(Object.entries(MESH).map(([id, index]) => [id, at(index)]))
+  points.lipLine = { x: (at(13).x + at(14).x) / 2, y: (at(13).y + at(14).y) / 2 }
   const { glabella, chin, jawL, jawR } = points
   const up = { x: glabella.x - chin.x, y: glabella.y - chin.y }
   const inside = (point: Point) => ({ x: Math.max(0, Math.min(width, point.x)), y: Math.max(0, Math.min(height, point.y)) })
-  points.hairline = inside({ x: glabella.x + up.x * 0.36, y: glabella.y + up.y * 0.36 })
+  points.hairline = extras.hairline ?? inside({ x: glabella.x + up.x * 0.36, y: glabella.y + up.y * 0.36 })
   const neck = (jaw: Point, other: Point) => inside({ x: jaw.x + (other.x - jaw.x) * 0.17 - up.x * 0.42, y: jaw.y - up.y * 0.42 })
-  points.neckL = neck(jawL, jawR)
-  points.neckR = neck(jawR, jawL)
+  points.neckL = extras.neckL ?? neck(jawL, jawR)
+  points.neckR = extras.neckR ?? neck(jawR, jawL)
   return points
 }
 
 export const SIDE_POINTS: PointInfo[] = [
   { id: 'glabella', label: 'Forehead', help: 'The most forward point between the brows' },
   { id: 'nasion', label: 'Nose bridge', help: 'The deepest point of the bridge, near the eye' },
+  { id: 'dorsum', label: 'Middle of the bridge', help: 'On the outline, halfway between nose bridge and nose tip' },
   { id: 'noseTip', label: 'Nose tip', help: 'The most forward point of the nose' },
   { id: 'columella', label: 'Under the nose tip', help: 'The most forward point of the strip between the nostrils' },
   { id: 'noseBase', label: 'Base of the nose', help: 'The corner where the nose meets the upper lip' },
+  { id: 'alar', label: 'Nose wing', help: 'Where the nose wing meets the cheek' },
   { id: 'lipUpper', label: 'Upper lip', help: 'The most forward point of the upper lip edge' },
+  { id: 'stomion', label: 'Mouth line', help: 'Where the lips meet' },
   { id: 'lipLower', label: 'Lower lip', help: 'The most forward point of the lower lip edge' },
   { id: 'chinFold', label: 'Fold above the chin', help: 'The deepest point between lower lip and chin' },
   { id: 'pogonion', label: 'Chin', help: 'The most forward point of the chin' },

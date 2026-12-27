@@ -7,7 +7,22 @@ export const SKIN_AREAS = [
   [346, 347, 330, 266, 425, 411, 352],
 ]
 
+/** Just below the eyes, to compare with the cheeks. */
+export const UNDER_EYES = [[111, 117, 118, 119, 120, 121, 232, 231, 230, 229, 228], [340, 346, 347, 348, 349, 350, 452, 451, 450, 449, 448]]
+
 export type SkinPatch = { rgb: Uint8ClampedArray; mask: Uint8Array; width: number; height: number }
+
+export type SkinStats = {
+  /** Share of the skin with any mark. This is the one that is scored. */
+  marks: number
+  dark: number
+  red: number
+  /** Marks on the forehead and on the cheeks. */
+  forehead: number
+  cheeks: number
+  /** How much darker the skin under the eyes is than the cheeks, 0 to 1. Minus means lighter. */
+  underEyes: number
+}
 
 /** Local average inside the mask, using running sums. */
 function smooth(values: Float32Array, mask: Uint8Array, width: number, height: number, radius: number) {
@@ -35,34 +50,54 @@ function smooth(values: Float32Array, mask: Uint8Array, width: number, height: n
 }
 
 /**
- * Share of the skin that is darker or redder than the skin right around it.
+ * Finds skin that is darker or redder than the skin right around it.
  * Everything is relative to the person's own skin, so skin tone does not matter.
+ * The mask holds 1 for the forehead, 2 for the cheeks and 3 for under the eyes.
  */
-export function blemishShare({ rgb, mask, width, height }: SkinPatch) {
+export function readSkin({ rgb, mask, width, height }: SkinPatch): SkinStats {
   const dark = new Float32Array(width * height)
   const red = new Float32Array(width * height)
+  const skin = mask.map((area) => (area === 1 || area === 2 ? 1 : 0))
+  const light = [0, 0, 0, 0]
+  const pixels = [0, 0, 0, 0]
   for (let index = 0; index < mask.length; index += 1) {
     const [r, g, b] = [rgb[index * 4] + 8, rgb[index * 4 + 1] + 8, rgb[index * 4 + 2] + 8]
     dark[index] = -Math.log(0.2126 * r + 0.7152 * g + 0.0722 * b)
     red[index] = Math.log(r / g)
+    light[mask[index]] -= dark[index]
+    pixels[mask[index]] += 1
   }
   const near = Math.max(1, Math.round(width / 260))
   const around = Math.round(width / 22)
   const spots = [dark, red].map((channel) => {
-    const local = smooth(channel, mask, width, height, near)
-    const wide = smooth(channel, mask, width, height, around)
+    const local = smooth(channel, skin, width, height, near)
+    const wide = smooth(channel, skin, width, height, around)
     return local.map((value, index) => value - wide[index])
   })
-  let total = 0
-  let marked = 0
+  const count = { dark: 0, red: 0, any: [0, 0, 0] }
   for (let index = 0; index < mask.length; index += 1) {
-    if (!mask[index]) continue
-    total += 1
-    if (spots[0][index] > 0.09 || spots[1][index] > 0.05) marked += 1
+    if (!skin[index]) continue
+    const [isDark, isRed] = [spots[0][index] > 0.09, spots[1][index] > 0.05]
+    if (isDark) count.dark += 1
+    if (isRed) count.red += 1
+    if (isDark || isRed) count.any[mask[index]] += 1
   }
-  return total ? marked / total : 0
+  const share = (part: number, whole: number) => (whole ? part / whole : 0)
+  const all = pixels[1] + pixels[2]
+  return {
+    marks: share(count.any[1] + count.any[2], all),
+    dark: share(count.dark, all),
+    red: share(count.red, all),
+    forehead: share(count.any[1], pixels[1]),
+    cheeks: share(count.any[2], pixels[2]),
+    underEyes: pixels[3] && pixels[2] ? 1 - Math.exp(light[3] / pixels[3] - light[2] / pixels[2]) : 0,
+  }
 }
 
 export const skinScore = (share: number) => Math.round(Math.max(0, Math.min(100, 100 - ((share - 0.01) / 0.14) * 100)))
 
-export const areaPoints = (landmarks: Point[]) => SKIN_AREAS.map((area) => area.map((index) => landmarks[index]))
+/** The areas as drawn into the mask, with their number. */
+export const skinAreas = (landmarks: Point[]) => [
+  ...SKIN_AREAS.map((area, index) => ({ kind: index ? 2 : 1, points: area.map((point) => landmarks[point]) })),
+  ...UNDER_EYES.map((area) => ({ kind: 3, points: area.map((point) => landmarks[point]) })),
+]
