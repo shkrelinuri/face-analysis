@@ -1,6 +1,6 @@
 # FaceScore
 
-Measures a face from a front and a side photo, takes 74 measurements of the face and skull, compares them with published studies, and gives a score out of 10 with four pillars behind it. Everything runs in the browser, and photos stay on the device unless a signed-in person saves them.
+Measures a face from a front and a side photo, takes 77 measurements of the face and skull, compares them with published studies, and gives a score out of 10 with four pillars behind it. Everything runs in the browser, and photos stay on the device unless a signed-in person saves them.
 
 **[Try it in your browser](https://shkrelinuri.github.io/facescore/)**
 
@@ -10,15 +10,15 @@ Measures a face from a front and a side photo, takes 74 measurements of the face
 
 | Category | Measurements | Scored | Examples |
 | --- | --- | --- | --- |
-| Proportions | 8 | 6 | facial thirds, face height to width |
+| Proportions | 9 | 6 | facial thirds, face height to width |
 | Eyes and brows | 10 | 6 | spacing, tilt, opening, brow height |
 | Nose | 12 | 10 | width, length, projection, nasofrontal and nasolabial angles |
 | Mouth | 13 | 9 | width, fullness, lip projection, E-line |
-| Jaw and chin | 16 | 10 | jaw width, gonial angle, chin projection, neck width |
+| Jaw and chin | 18 | 10 | jaw width, gonial angle, chin projection, neck width |
 | Profile | 6 | 5 | convexity, face depth, midface height |
 | Head and skull | 9 | 6 | skull height to length, face compared with skull, skull behind the ear |
 
-Twenty-two are shown but not scored, because I found no average that fits how they are measured from a photo. Three skull values are only scored for men, because that survey had no women. It also reads skin marks, dark and red spots, under-eye darkness, left-right difference, and an estimated Norwood hair stage from both photos.
+Twenty-five are shown but not scored, because I found no average that fits how they are measured from a photo. Three skull values are only scored for men, because that survey had no women. It also reads skin marks, dark and red spots, under-eye darkness, left-right difference, and an estimated Norwood hair stage from both photos.
 
 ## How it works
 
