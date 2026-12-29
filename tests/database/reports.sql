@@ -29,9 +29,17 @@ set test.jwt = '{"email": "Owner@example.com", "app_metadata": {"providers": ["g
 select expect('an owner can add a celebrity', try(:star), '1');
 select expect('an owner can add the photo', file('celebrities:x/front.jpg'), '1');
 select expect('an owner still sees no private photos', (select count(*)::text from storage.objects where bucket_id = 'reports'), '0');
+\set new '$$update celebrities set cover = ''cover-1798560000000.jpg'', cover_credit = ''z'', cover_source = ''https://example.com'', measured_shown = false$$'
+select expect('an owner can change the cover', try(:new), '1');
+select expect('a cover needs a credit', try($$update celebrities set cover_credit = ''$$), 'refused');
+select expect('something always stays to show', try($$update celebrities set cover = null$$), 'refused');
+select expect('the measurements cannot be changed', try($$update celebrities set readings = '{"a": 1}'$$), 'refused');
+set test.jwt = '{"email": "someone@example.com", "app_metadata": {"providers": ["google"]}}';
+select expect('people cannot change covers', try(:new), '0');
 reset role; set test.jwt = ''; set role anon; set test.uid = '';
 select expect('visitors can read celebrities', (select count(*)::text from celebrities), '1');
 select expect('visitors cannot change celebrities', try('delete from celebrities'), 'refused');
+select expect('visitors cannot change covers', try(:new), 'refused');
 select expect('visitors see no files in the list', (select count(*)::text from storage.objects), '0');
 reset role; set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000000a';
 select expect('people can delete their own photos', try('delete from storage.objects'), '1');

@@ -419,7 +419,21 @@ export default function App() {
                 <li><b>Face</b>Lips closed, glasses off, hair brushed back, neck visible.</li>
               </ul>
               <p className="small">Click or tap a canvas, drop a photo on it, or paste one.</p>
-              {account.owner && <Commons busy={busy !== null} onPick={addPhoto} />}
+              {account.owner && (
+                <Commons
+                  busy={busy !== null}
+                  uses={[{ id: 'front', label: 'Use as front', done: 'Added as the front photo' }, { id: 'side', label: 'Use as side', done: 'Added as the side photo' }]}
+                  onPick={async (view, file, credit) => {
+                    const problem = await addPhoto(view, file, credit)
+                    if (!problem) document.querySelector('.canvases')?.scrollIntoView({ block: 'center' })
+                    return problem
+                  }}
+                >
+                  <h2>Find free photos</h2>
+                  <p>Only you see this. It searches Wikimedia Commons for photos you may publish. Pick one front and one side photo, and the credits fill in by themselves.</p>
+                  <p>The side photo has to be taken exactly from the side, with only one eye showing. Most photos here are not, so try the name with <b>profile</b> or <b>side view</b>.</p>
+                </Commons>
+              )}
             </div>
           </section>
         )}

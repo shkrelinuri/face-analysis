@@ -58,7 +58,7 @@ export function Landing({ sample, measured, stars, onStart, onMethod, onStars }:
       {best.length > 0 && (
         <section className="page">
           <div className="head-row"><h2>Celebs, measured</h2><button type="button" className="secondary" onClick={() => onStars()}>See all {stars.length}</button></div>
-          <ul className="star-grid">{best.map((star) => <li key={star.id}><button type="button" onClick={() => onStars(star.id)}><img src={star.photo.front} alt="" loading="lazy" /><span><b>{star.name}</b><small>{star.known_for}</small></span><strong>{star.rating.overall.toFixed(1)}</strong></button></li>)}</ul>
+          <ul className="star-grid">{best.map((star) => <li key={star.id}><button type="button" onClick={() => onStars(star.id)}><img src={star.photo.cover} alt="" loading="lazy" /><span><b>{star.name}</b><small>{star.known_for}</small></span><strong>{star.rating.overall.toFixed(1)}</strong></button></li>)}</ul>
         </section>
       )}
 

@@ -182,6 +182,8 @@ input[type='range'] { width: 100%; height: 30px; margin: 0; accent-color: var(--
 .star-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px 48px; align-items: center; margin-top: 12px; padding: 28px; border-radius: 14px; color: var(--on-plate); background: var(--plate); }
 .star-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .star-photos img { display: block; width: 100%; aspect-ratio: 4 / 5; border-radius: 10px; object-fit: cover; background: var(--plate-2); }
+.star-photos .cover { grid-column: 1 / -1; }
+.star-photos .cover:only-child { width: 100%; max-width: 440px; }
 .star-photos figcaption { font-size: 13px; color: var(--on-plate-soft); overflow-wrap: anywhere; }
 .star-text .lead { color: var(--on-plate-soft); }
 .star-text .score { margin: 16px 0 6px; }
@@ -342,6 +344,20 @@ select, input[type='text'] { min-height: 44px; padding: 0 12px; border: 1.5px so
 .panel .notes { margin-top: 16px; }
 .tools { margin-top: 14px; }
 .panel .dock { margin-top: 22px; }
+
+/* Cover photo */
+.star > .secondary { margin-right: 18px; }
+.change-cover { margin-top: 28px; padding: 28px; border: 1.5px solid var(--line); border-radius: 14px; }
+.change-cover .commons { margin: 0; padding: 0; border: 0; }
+.cover-crop { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 24px 40px; align-items: center; }
+.cover-crop canvas { display: block; width: 100%; aspect-ratio: 4 / 5; border-radius: 10px; background: var(--line); cursor: grab; touch-action: none; }
+.cover-crop canvas:active { cursor: grabbing; }
+.cover-crop h2 { font-size: 28px; }
+.cover-crop p, .cover-crop .sliders { margin-top: 10px; }
+.cover-crop .keep { display: flex; gap: 12px; align-items: flex-start; margin-top: 14px; line-height: 1.4; }
+.cover-crop .keep input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--action); }
+.cover-crop .row { margin-top: 18px; }
+@media (max-width: 620px) { .change-cover { padding: 18px; } .cover-crop { grid-template-columns: minmax(0, 1fr); } }
 
 /* Support */
 .page.support { padding-top: 36px; }

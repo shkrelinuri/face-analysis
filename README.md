@@ -44,7 +44,7 @@ The overall score is a weighted geometric mean, so a weak pillar pulls it down m
 
 Signing in is optional. A saved report holds the numbers, and with the photos also a small copy of both and their points, so it opens again exactly as it was. Photos sit in a private Supabase bucket behind row level security, and are deleted with the report or the account. Reports are scored again from their values when they are read, so old and new ones stay comparable.
 
-The Celebs pages are filled by the site owner from the report screen. The owner can search Wikimedia Commons for photos with a free license, and the credits are filled in.
+The Celebs pages are filled by the site owner from the report screen. The owner can search Wikimedia Commons for photos with a free license, and the credits are filled in. A cover photo can be changed later without touching the scores, and the measured photos can be taken off the site.
 
 ## Where the averages come from
 

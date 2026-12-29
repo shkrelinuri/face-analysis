@@ -1,5 +1,4 @@
-import { useState, type FormEvent } from 'react'
-import type { View } from '../face/measure'
+import { useState, type FormEvent, type ReactNode } from 'react'
 
 export type Credit = { text: string; page: string }
 type Picture = { id: number; title: string; small: string; /** Tried in this order. */ large: string[]; credit: Credit }
@@ -32,9 +31,12 @@ async function search(text: string): Promise<Picture[]> {
   })
 }
 
+type Use<T extends string> = { id: T; label: string; /** Shown when it worked. */ done: string }
+type Props<T extends string> = { busy: boolean; uses: Use<T>[]; start?: string; children: ReactNode; onPick: (use: T, file: File, credit: Credit) => Promise<string> }
+
 /** Lets the owner pick free photos for the celebs page. The credit is filled in from the photo's own page. */
-export function Commons({ busy, onPick }: { busy: boolean; onPick: (view: View, file: File, credit: Credit) => Promise<string> }) {
-  const [text, setText] = useState('')
+export function Commons<T extends string>({ busy, uses, start = '', children, onPick }: Props<T>) {
+  const [text, setText] = useState(start)
   const [found, setFound] = useState<Picture[]>()
   const [state, setState] = useState('')
   /** What happens with the picture that was picked, shown right under it. */
@@ -45,25 +47,22 @@ export function Commons({ busy, onPick }: { busy: boolean; onPick: (view: View, 
     setPicked(undefined)
     try { setFound(await search(text)); setState('') } catch { setState('Wikimedia Commons is busy right now. Try again in a minute.') }
   }
-  const pick = async (view: View, picture: Picture) => {
+  const pick = async (use: Use<T>, picture: Picture) => {
     const tell = (text: string, failed = false) => setPicked({ id: picture.id, text, failed })
     tell('Getting the photo')
     try {
       let response: Response | undefined
       for (const url of picture.large) if (!response?.ok) response = await fetch(url).catch(() => undefined)
       if (!response?.ok) throw new Error()
-      const file = new File([await response.blob()], `${view}.jpg`, { type: 'image/jpeg' })
-      tell('Finding the points')
-      const problem = await onPick(view, file, picture.credit)
-      tell(problem || `Added as the ${view} photo`, Boolean(problem))
-      if (!problem) document.querySelector('.canvases')?.scrollIntoView({ block: 'center' })
+      const file = new File([await response.blob()], `${use.id}.jpg`, { type: 'image/jpeg' })
+      tell('Opening the photo')
+      const problem = await onPick(use.id, file, picture.credit)
+      tell(problem || use.done, Boolean(problem))
     } catch { tell('This photo could not be fetched. Try another one.', true) }
   }
   return (
     <section className="commons">
-      <h2>Find free photos</h2>
-      <p>Only you see this. It searches Wikimedia Commons for photos you may publish. Pick one front and one side photo, and the credits fill in by themselves.</p>
-      <p>The side photo has to be taken exactly from the side, with only one eye showing. Most photos here are not, so try the name with <b>profile</b> or <b>side view</b>.</p>
+      {children}
       <form className="row" onSubmit={submit}>
         <input type="search" required aria-label="Who to look for" placeholder="Name, then portrait or profile" value={text} onChange={(event) => setText(event.target.value)} />
         <button type="submit" className="primary">Search</button>
@@ -75,7 +74,7 @@ export function Commons({ busy, onPick }: { busy: boolean; onPick: (view: View, 
           <li key={picture.id}>
             <a href={picture.credit.page} target="_blank" rel="noopener"><img src={picture.small} alt={picture.title} loading="lazy" /></a>
             <small>{picture.credit.text}</small>
-            <div>{(['front', 'side'] as const).map((view) => <button key={view} type="button" className="text" disabled={busy || state !== ''} onClick={() => pick(view, picture)}>Use as {view}</button>)}</div>
+            <div>{uses.map((use) => <button key={use.id} type="button" className="text" disabled={busy || state !== ''} onClick={() => pick(use, picture)}>{use.label}</button>)}</div>
             {picked?.id === picture.id && <p className={picked.failed ? 'failed' : undefined} role="status">{picked.text}</p>}
           </li>
         ))}

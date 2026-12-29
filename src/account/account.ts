@@ -32,7 +32,10 @@ export type Report = {
 }
 export type Celebrity = {
   id: string; name: string; known_for: string; reference: Reference; readings: Record<string, number>
-  front_credit: string; side_credit: string; source: string; photo: Record<View, string>; rating: Rating
+  front_credit: string; side_credit: string; source: string
+  cover_credit: string; cover_source: string
+  /** `cover` is the picture for lists and the top of the report. The other two are missing once they were taken off the site. */
+  photo: { cover: string; own: boolean } & Partial<Record<View, string>>; rating: Rating
 }
 type Row = { readings: Record<string, number>; reference: Reference; marks: number | null; stage: number | null; asymmetry: number | null }
 
@@ -201,13 +204,16 @@ export async function deleteScan({ id, photos }: Scan) {
   if (error) throw new Error('This report could not be deleted. Try again in a minute.')
 }
 
-const starPhoto = (id: string, view: View) => `${URL_}/storage/v1/object/public/celebrities/${id}/${view}.jpg`
+const starPhoto = (id: string, file: string) => `${URL_}/storage/v1/object/public/celebrities/${id}/${file}`
 /** Read without the login code, so visitors don't have to download it. */
 export async function loadCelebrities(): Promise<Celebrity[]> {
   if (!accountsOn) return []
   const response = await fetch(`${URL_}/rest/v1/celebrities?select=*&order=created_at.desc&limit=500`, { headers: { apikey: KEY! } })
   if (!response.ok) throw new Error('The celebrities could not be loaded. Try again in a minute.')
-  return ((await response.json()) as (Omit<Celebrity, 'rating' | 'photo'> & Row)[]).map((row) => ({ ...row, rating: rated(row), photo: { front: starPhoto(row.id, 'front'), side: starPhoto(row.id, 'side') } }))
+  return ((await response.json()) as (Omit<Celebrity, 'rating' | 'photo'> & Row & { cover: string | null; measured_shown: boolean })[]).map((row) => ({
+    ...row, rating: rated(row),
+    photo: { cover: starPhoto(row.id, row.cover ?? 'front.jpg'), own: Boolean(row.cover), ...(row.measured_shown ? { front: starPhoto(row.id, 'front.jpg'), side: starPhoto(row.id, 'side.jpg') } : {}) },
+  }))
 }
 export type CelebrityText = Pick<Celebrity, 'name' | 'known_for' | 'front_credit' | 'side_credit' | 'source'>
 export async function addCelebrity(text: CelebrityText, measured: Measured[], extras: Extras, reference: Reference, photos: Record<View, Photo>) {
@@ -225,7 +231,25 @@ export async function addCelebrity(text: CelebrityText, measured: Measured[], ex
 }
 export async function deleteCelebrity(id: string) {
   const db = await database()
-  await db.storage.from('celebrities').remove([`${id}/front.jpg`, `${id}/side.jpg`])
+  const { data: files } = await db.storage.from('celebrities').list(id)
+  if (files?.length) await db.storage.from('celebrities').remove(files.map(({ name }) => `${id}/${name}`))
   const { error } = await db.from('celebrities').delete().eq('id', id)
   if (error) throw new Error('Not deleted. Try again in a minute.')
+}
+/** Changes only the picture. The measurements and the scores stay as they are. */
+export async function changeCover(id: string, picture: Blob, credit: { text: string; page: string }, keepMeasured: boolean) {
+  const db = await database()
+  const bucket = db.storage.from('celebrities')
+  // A new name each time, because browsers keep the old picture of the same name.
+  const cover = `cover-${Date.now()}.jpg`
+  try { await upload('celebrities', `${id}/${cover}`, picture) } catch { throw new Error('The photo could not be saved. Try again in a minute.') }
+  const { data, error } = await db.from('celebrities').update({ cover, cover_credit: credit.text, cover_source: credit.page, measured_shown: keepMeasured }).eq('id', id).select('id')
+  if (error || !data?.length) {
+    await bucket.remove([`${id}/${cover}`])
+    throw new Error('The cover was not changed. Sign in again and try once more.')
+  }
+  const { data: files, error: unread } = await bucket.list(id)
+  const old = files?.map(({ name }) => name).filter((name) => name !== cover && (!keepMeasured || name.startsWith('cover-'))) ?? []
+  const { error: left } = old.length ? await bucket.remove(old.map((name) => `${id}/${name}`)) : { error: null }
+  if (unread || left) throw new Error('The new cover is on, but the old photos are still stored. Change the cover once more to delete them.')
 }

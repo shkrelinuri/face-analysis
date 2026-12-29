@@ -231,6 +231,12 @@ async function findExtras(image: HTMLImageElement, landmarks: Point[]): Promise<
 
 const pause = () => new Promise((resolve) => window.setTimeout(resolve, 0))
 
+/** The outlines of all faces in a photo, also turned ones, the largest first. Only for framing a picture. */
+export async function findOutlines(image: HTMLImageElement): Promise<Point[][]> {
+  const size = (points: Point[]) => Math.max(...points.map((point) => point.y)) - Math.min(...points.map((point) => point.y))
+  return hasWebGL() ? findFaces(await getLandmarker(), image).faceLandmarks.sort((a, b) => size(b) - size(a)) : []
+}
+
 export async function detectFace(image: HTMLImageElement): Promise<Detection> {
   if (!hasWebGL()) throw new Error('Graphics acceleration (WebGL) is off in this browser, and the face model needs it. Turn it on in the browser settings, or open this page on your phone.')
   let model: FaceLandmarker

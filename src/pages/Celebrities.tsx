@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { deleteCelebrity, type Celebrity } from '../account/account'
+import { Cover } from '../components/Cover'
 import { PillarRows } from '../components/PillarRows'
 import { GROUPS, type Reference } from '../face/measure'
 import { PILLARS, type Pillar } from '../face/pillars'
@@ -43,7 +44,7 @@ export function Celebrities({ list, id, owner, onOpen, onStart, onChanged }: Pro
         {shown.map((item) => (
           <li key={item.id}>
             <button type="button" onClick={() => onOpen(item.id)}>
-              <img src={item.photo.front} alt="" loading="lazy" />
+              <img src={item.photo.cover} alt="" loading="lazy" />
               <span><b>{item.name}</b><small>{item.known_for}</small></span>
               <strong>{scoreOf(item, order).toFixed(1)}</strong>
             </button>
@@ -58,13 +59,16 @@ export function Celebrities({ list, id, owner, onOpen, onStart, onChanged }: Pro
 function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; owner: boolean; onBack: () => void; onStart: () => void; onChanged: () => void }) {
   const [asking, setAsking] = useState(false)
   const [problem, setProblem] = useState('')
-  const { rating } = star
+  const [changing, setChanging] = useState(false)
+  const { rating, photo } = star
+  const links = [...(photo.own && star.cover_source ? [['Cover photo page', star.cover_source]] : []), ...(photo.front ? star.source.split(' ').filter(Boolean).map((link, index, all) => [all.length < 2 ? 'Where the photos are from' : index ? 'Side photo page' : 'Front photo page', link]) : [])]
   return (
     <section className="page star">
       <button type="button" className="text" onClick={onBack}>All celebs</button>
       <div className="star-top">
         <div className="star-photos">
-          {(['front', 'side'] as const).map((view) => <figure key={view}><img src={star.photo[view]} alt={`${star.name}, ${view}`} /><figcaption>Photo: {star[`${view}_credit`]}</figcaption></figure>)}
+          {photo.own && <figure className="cover"><img src={photo.cover} alt={star.name} /><figcaption>Photo: {star.cover_credit}</figcaption></figure>}
+          {photo.front && (['front', 'side'] as const).map((view) => <figure key={view}><img src={photo[view]} alt={`${star.name}, ${view}`} /><figcaption>Photo: {star[`${view}_credit`]}</figcaption></figure>)}
         </div>
         <div className="star-text">
           <h1>{star.name}</h1>
@@ -76,8 +80,11 @@ function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; ow
       </div>
       <h2>Match with the average</h2>
       <ul className="match">{GROUPS.filter(({ id }) => rating.groups[id] !== undefined).map(({ id, label }) => <li key={id}><span>{label}</span><span className="bar-track"><i style={{ width: `${rating.groups[id]}%` }} /></span><b>{rating.groups[id]}%</b></li>)}</ul>
-      <div className="row"><button type="button" className="primary big" onClick={onStart}>Measure my face</button>{star.source.split(' ').filter(Boolean).map((link, index, all) => <a key={link} href={link} rel="noopener">{all.length < 2 ? 'Where the photos are from' : index ? 'Side photo page' : 'Front photo page'}</a>)}</div>
-      <p className="small">Measured from these two photos. An estimate of proportions, not an opinion about the person, who has not endorsed this site.</p>
+      <div className="row"><button type="button" className="primary big" onClick={onStart}>Measure my face</button>{links.map(([label, link]) => <a key={label} href={link} rel="noopener">{label}</a>)}</div>
+      <p className="small">{photo.front ? `Measured from ${photo.own ? 'the front and side photos' : 'these two photos'}.` : 'Measured from a front and a side photo that are not shown here. The picture above is only the cover.'} An estimate of proportions, not an opinion about the person, who has not endorsed this site.</p>
+      {owner && (changing
+        ? <Cover star={star} onDone={() => { setChanging(false); onChanged() }} onCancel={() => setChanging(false)} />
+        : <button type="button" className="secondary" onClick={() => setChanging(true)}>Change the cover photo</button>)}
       {owner && (asking
         ? <div className="ask"><p>Remove {star.name}?</p><button type="button" className="remove" onClick={async () => { try { await deleteCelebrity(star.id); onChanged(); onBack() } catch (error) { setProblem((error as Error).message) } }}>Remove</button><button type="button" className="secondary" onClick={() => setAsking(false)}>Keep</button></div>
         : <button type="button" className="text" onClick={() => setAsking(true)}>Remove from Celebs</button>)}
