@@ -71,7 +71,7 @@ export function Landing({ samples, stars, onStart, onMethod, onStars }: Props) {
 
       <section className="page covers" aria-labelledby="covers">
         <div>
-          <h2 id="covers">{DEFINITIONS.length} measurements, {SCORED} compared with studies</h2>
+          <h2 id="covers">{DEFINITIONS.length} measurements, {SCORED} compared with real faces</h2>
           <ul>
             {GROUPS.map(({ id, label }) => (
               <li key={id}>
