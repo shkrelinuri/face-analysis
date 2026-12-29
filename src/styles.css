@@ -841,6 +841,31 @@ tbody tr { border-top: 1px solid var(--line); }
   .values { columns: 1; }
   dialog { padding: 22px; }
 }
+/* Tablets */
+@media (min-width: 761px) and (max-width: 1020px) {
+  .points { gap: 32px; }
+  .focus { grid-template-columns: minmax(0, 1fr); }
+  .bar { flex-wrap: nowrap; gap: 4px 16px; }
+  .steps ol { gap: 2px; }
+  .steps button { padding: 0 11px; white-space: nowrap; }
+}
+/* Phones: the other steps are only numbers, so the whole row fits. */
+@media (max-width: 760px) {
+  .steps button:not([aria-current]) { font-size: 0; }
+  .steps button:not([aria-current])::before { content: counter(step); font-size: 15px; }
+  .steps button { min-width: 44px; }
+}
+/* Small phones */
+@media (max-width: 370px) {
+  .pages { justify-content: space-between; gap: 0; }
+  .pages button { padding: 0; font-size: 14px; }
+  .underline-tabs { justify-content: space-between; gap: 6px; }
+  .underline-tabs button { font-size: 15px; }
+  /* The name gets the room of the small curve. The match is still there as a number. */
+  .measures > li > button { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .measures > li > button svg { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
