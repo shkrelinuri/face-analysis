@@ -9,9 +9,9 @@ const QUESTIONS: [string, ReactNode][] = [
   ['My score looks wrong', 'Most of the time a point is in the wrong place. Open your report, choose Edit the points, and check the hairline, the jaw corners and the skull. Then look at the photo: a selfie from close up, a lowered chin or a smile changes the measurements.'],
   ['I get a different score with another photo', 'That is normal for a few tenths of a point. For photos you can compare, stand 2 meters away, keep the camera at eye level, use the same light and keep your lips closed.'],
   ['What is a good score?', '5 is the average person. Because four pillars even each other out, 6 overall is already high. The score measures proportions. It is not a vote on how attractive you are.'],
-  ['Can other people see my photos?', accountsOn ? 'No. They are measured on your own device. They are only uploaded if you save a full report, and then only your account can open them.' : 'No. They are measured on your own device and never uploaded.'],
+  ['Can other people see my photos?', accountsOn ? 'No. They are measured on your own device. Without an account they are never uploaded. When you are signed in, the report is saved to your profile with both photos, and only you can open it. You can change that under Settings in your profile, or untick the box before you start.' : 'No. They are measured on your own device and never uploaded.'],
   ['I refreshed the page. Is my work gone?', 'No. Your photos and points stay in this browser tab, so a refresh brings you back to the same step. Choose Use new photos under the report to clear them. After you close the tab they can\'t be opened again.'],
-  ...(accountsOn ? [['How do I delete my reports or my account?', 'Open My reports. Each report has a Delete button, and the button to delete the whole account is at the bottom. Both also delete the photos.'] as [string, ReactNode]] : []),
+  ...(accountsOn ? [['How do I delete my reports or my account?', 'Open your profile. Every report has a Delete button, and Settings has the button to delete the whole account. Both also delete the photos.'] as [string, ReactNode]] : []),
   ['The page is slow or stuck on Finding the points', 'The first photo takes longest, because the face model has to download, about 7 MB. If it does not finish, refresh the page or try a current version of Chrome, Edge or Safari.'],
 ]
 

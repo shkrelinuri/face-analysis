@@ -1,8 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AccountMenu } from './account/AccountMenu'
 import { PassDialog } from './account/PassDialog'
-import { Scans } from './account/Scans'
-import { accountsOn, loadCelebrities, openReport, paymentsOn, useAccount, type Celebrity, type Scan } from './account/account'
+import { Profile, type Theme } from './account/Profile'
+import { accountsOn, deleteScan, loadCelebrities, openReport, paymentsOn, renameScan, saveScan, useAccount, type Celebrity, type SavedAs, type Scan } from './account/account'
+import { nameOf } from './account/words'
 import { analyzeFront, analyzeSide, type Detection, type FrontResult } from './analysis/detect'
 import { Camera } from './components/Camera'
 import { Landing } from './components/Landing'
@@ -27,23 +28,26 @@ const SAMPLE = { front: './samples/front.jpg', side: './samples/side.jpg', front
 // The written feedback needs its own server, so it only appears when that is set up.
 const WrittenReport = import.meta.env.VITE_API_URL ? lazy(() => import('./report/WrittenReport')) : null
 
-type Page = 'home' | 'method' | 'stars' | 'support' | 'scans'
+type Page = 'home' | 'method' | 'stars' | 'support' | 'profile'
 type Step = Page | 'photos' | 'front' | 'side' | 'report'
 /** Pages have their own address, so links and the back button work. The photo steps share one, because photos are not in it. */
-const ADDRESS: Record<Page, string> = { home: '', method: '#/how-it-scores', stars: '#/celebs', support: '#/support', scans: '#/reports' }
+const ADDRESS: Record<Page, string> = { home: '', method: '#/how-it-scores', stars: '#/celebs', support: '#/support', profile: '#/profile' }
 const MEASURE = '#/measure'
 const isPage = (step: Step): step is Page => step in ADDRESS
+/** `star` is the second part: a celebrity, or a tab of the profile. */
 function readAddress(): { step: Step; star?: string } {
   const [, page, star] = window.location.hash.split('/')
   if (page === 'celebs' || page === 'celebrities') return { step: 'stars', star }
-  return { step: page === 'how-it-scores' ? 'method' : page === 'support' ? 'support' : page === 'reports' ? 'scans' : page === 'measure' ? 'photos' : 'home' }
+  if (page === 'profile') return { step: 'profile', star }
+  if (page === 'reports') return { step: 'profile', star: 'reports' }
+  return { step: page === 'how-it-scores' ? 'method' : page === 'support' ? 'support' : page === 'measure' ? 'photos' : 'home' }
 }
 /** `hidden` holds the points the person can't see, so nothing that needs them is scored. */
 type Side = Photo & { crop: Box; points: Points; found: Points; hidden: string[]; /** Points the person has confirmed. */ seen: string[]; /** Who took it, for photos from Wikimedia Commons. */ credit?: Credit }
 type Front = Side & { result: FrontResult; file?: File; /** Camera distance in centimeters, when known. */ distance?: number; /** The distance as the phone wrote it into the photo. */ read?: number }
 type SidePhoto = Side & { hair?: SideHair; turned?: boolean; facing?: Facing }
 /** What a refresh brings back, apart from the two pictures. */
-type Work = { step: Step; reference: Reference; adult: boolean; hair?: number | null; opened?: string; stored: boolean; front: Front | null; side: SidePhoto | null }
+type Work = { step: Step; reference: Reference; adult: boolean; hair?: number | null; opened?: string; stored: boolean; saved?: SavedAs; label: string; front: Front | null; side: SidePhoto | null }
 
 const INFO = { front: FRONT_POINTS, side: SIDE_POINTS }
 /** The model only knows roughly where these are, or hair hides them. */
@@ -56,12 +60,13 @@ type Size = Omit<Photo, 'url'>
 const cropFront = (points: Points, photo: Size) => cropTo([points.hairline, points.chin, points.faceL, points.faceR, points.neckL, points.neckR], photo, 1.6)
 const cropSide = (points: Points, photo: Size) => cropTo(points.crown && points.occiput ? [points.noseTip, points.crown, points.occiput, points.throat] : [], photo, 1.36)
 
-function initialTheme() {
+const DARK = '(prefers-color-scheme: dark)'
+function initialTheme(): Theme {
   try {
     const saved = window.localStorage.getItem('facescore-theme')
-    if (saved) return saved
+    if (saved === 'light' || saved === 'dark') return saved
   } catch { /* storage can be blocked */ }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  return 'system'
 }
 
 /** The gap between the lips, compared with the width of the mouth. */
@@ -99,7 +104,9 @@ const returned = ['signin', 'paid'].find((mark) => new URLSearchParams(window.lo
 
 export default function App() {
   const account = useAccount()
-  const [theme, setTheme] = useState(initialTheme)
+  const [choice, setChoice] = useState(initialTheme)
+  const [deviceDark, setDeviceDark] = useState(() => window.matchMedia(DARK).matches)
+  const theme = choice === 'system' ? (deviceDark ? 'dark' : 'light') : choice
   const [step, setStep] = useState<Step>(() => readAddress().step)
   const [star, setStar] = useState(() => readAddress().star)
   const [stars, setStars] = useState<Celebrity[]>([])
@@ -119,12 +126,25 @@ export default function App() {
   const [deleted, setDeleted] = useState(false)
   /** The point a report asked to check. */
   const [focus, setFocus] = useState<string>()
-  /** This report is in the account already. */
+  /** The report on the page is the same as the saved one. */
   const [stored, setStored] = useState(false)
+  /** Where this report is saved, so a change updates it. */
+  const [saved, setSaved] = useState<SavedAs>()
+  const [label, setLabel] = useState('')
+  /** Chosen for this one report, instead of what the profile says. */
+  const [keepThis, setKeepThis] = useState<boolean>()
+  const [saving, setSaving] = useState(false)
+  const [saveProblem, setSaveProblem] = useState('')
   /** False until the work from before a refresh is back. */
   const [awake, setAwake] = useState(Boolean(returned))
 
   useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
+  useEffect(() => {
+    const device = window.matchMedia(DARK)
+    const follow = () => setDeviceDark(device.matches)
+    device.addEventListener('change', follow)
+    return () => device.removeEventListener('change', follow)
+  }, [])
   useEffect(() => { void loadSample().then(setDemo) }, [])
   const findStars = useCallback(() => { loadCelebrities().then(setStars).catch(() => {}) }, [])
   useEffect(findStars, [findStars])
@@ -159,6 +179,8 @@ export default function App() {
         setHair(work.hair)
         setOpened(work.opened)
         setStored(work.stored)
+        setSaved(work.saved)
+        setLabel(work.label ?? '')
         // The address only says that photos are being measured, not at which step.
         if (first && second) setStep((now) => (now === 'photos' ? work.step : now))
       }
@@ -172,19 +194,18 @@ export default function App() {
     if (!awake || returned || (!front && !side)) return undefined
     const timer = window.setTimeout(() => {
       const bare = <T extends Side>(photo: T | null) => photo && { ...photo, url: '', blob: undefined, file: undefined }
-      void keep('work', { step: last.current, reference, adult, hair, opened, stored, front: bare(front), side: bare(side) } satisfies Work)
+      void keep('work', { step: last.current, reference, adult, hair, opened, stored, saved, label, front: bare(front), side: bare(side) } satisfies Work)
     }, 200)
     return () => window.clearTimeout(timer)
-  }, [awake, step, front, side, reference, adult, hair, opened, stored])
+  }, [awake, step, front, side, reference, adult, hair, opened, stored, saved, label])
   // The pictures only change when a new one is added, so they are kept apart from the points.
   const keepPhoto = (name: View, blob?: Blob) => { if (blob) void blob.arrayBuffer().then((data) => keep(name, { data, type: blob.type } satisfies KeptPhoto)) }
   useEffect(() => { if (awake) keepPhoto('front', front?.blob) }, [awake, front?.blob])
   useEffect(() => { if (awake) keepPhoto('side', side?.blob) }, [awake, side?.blob])
 
-  const switchTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark'
-    setTheme(next)
-    try { window.localStorage.setItem('facescore-theme', next) } catch { /* storage can be blocked */ }
+  const chooseTheme = (next: Theme) => {
+    setChoice(next)
+    try { if (next === 'system') window.localStorage.removeItem('facescore-theme'); else window.localStorage.setItem('facescore-theme', next) } catch { /* storage can be blocked */ }
   }
 
   const go = (next: Step, id?: string, point?: string) => {
@@ -211,10 +232,12 @@ export default function App() {
   }
   const release = (photo: Side | null) => { if (photo?.url.startsWith('blob:')) URL.revokeObjectURL(photo.url) }
 
+  /** A new photo makes a new report, so the saved one stays as it is. */
+  const fresh = () => { setStored(false); setOpened(undefined); setSaved(undefined); setLabel(''); setSaveProblem('') }
+
   const addPhoto = (target: View, file: File, credit?: Credit) => attempt(target, async () => {
     const photo = await openPhoto(file)
-    setStored(false)
-    setOpened(undefined)
+    fresh()
     try {
       if (target === 'front') {
         const result = await analyzeFront(photo.url)
@@ -250,8 +273,9 @@ export default function App() {
     setFront(null)
     setSide(null)
     setHair(undefined)
-    setOpened(undefined)
-    setStored(false)
+    fresh()
+    setKeepThis(undefined)
+    if (account.settings) setReference(account.settings.reference)
     void forget()
   }
   const start = () => { if (opened !== undefined) clear(); go('photos') }
@@ -264,7 +288,10 @@ export default function App() {
     setHair(report.hair)
     setReference(report.reference)
     setAdult(true)
-    setOpened(scan.label || new Date(scan.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }))
+    setOpened(nameOf(scan))
+    setSaved({ id: scan.id, photos: scan.photos })
+    setLabel(scan.label)
+    setStored(true)
     go('report')
   })
 
@@ -297,6 +324,47 @@ export default function App() {
     const extras = { marks: result.skin?.marks, hair: reference === 'male' && stage !== null ? stage : undefined, asymmetry: result.asymmetry }
     return { measured, seen, stage, extras, rating: rate(measured, reference, extras) }
   }, [front, side, complete, reference, hair])
+  // Every change makes a new outcome, so an older save never marks a newer report as saved.
+  const now = useRef(outcome)
+  now.current = outcome
+  const wants = keepThis ?? (account.settings ? account.settings.keep !== 'ask' && !front?.credit : false)
+  const store = async () => {
+    if (!outcome || !front || !side || saving) return
+    setSaving(true)
+    setSaveProblem('')
+    try {
+      const at = await saveScan(outcome.rating, outcome.measured, outcome.extras, { reference, hair, front, side }, { photos: account.settings?.keep !== 'numbers', label, saved })
+      setSaved(at)
+      if (at.photos && !account.settings?.picture) void account.change({ picture: at.id }).catch(() => {})
+      if (now.current === outcome) setStored(true)
+    } catch (error) { setSaveProblem((error as Error).message) }
+    setSaving(false)
+  }
+  const storeNow = useRef(store)
+  storeNow.current = store
+  // Waits a moment, so choosing a hair stage or a comparison does not save three times.
+  const due = step === 'report' && Boolean(outcome) && account.canSave && Boolean(account.settings) && (wants || Boolean(saved)) && !stored && !saving && !saveProblem
+  useEffect(() => {
+    if (!due) return undefined
+    const timer = window.setTimeout(() => void storeNow.current(), 900)
+    return () => window.clearTimeout(timer)
+  }, [due, outcome])
+  const discard = async () => {
+    if (!saved) return
+    setSaving(true)
+    setSaveProblem('')
+    try { await deleteScan(saved); if (account.settings?.picture === saved.id) void account.change({ picture: null }).catch(() => {}); setSaved(undefined); setStored(false); setKeepThis(false); setOpened(undefined) } catch (error) { setSaveProblem((error as Error).message) }
+    setSaving(false)
+  }
+  const rename = async (next: string) => {
+    setLabel(next)
+    if (opened !== undefined && next.trim()) setOpened(next.trim())
+    if (saved) try { await renameScan(saved.id, next) } catch (error) { setSaveProblem((error as Error).message) }
+  }
+  // The comparison from the profile, until the person has started.
+  const preferred = account.settings?.reference
+  useEffect(() => { if (preferred && !front && !side) setReference(preferred) }, [preferred])
+
   const mesh = useMemo(() => front?.result.landmarks.map((point) => ({ x: point.x * front.width, y: point.y * front.height })), [front])
 
   if (returned) {
@@ -309,7 +377,7 @@ export default function App() {
     )
   }
 
-  const update = (view: View, change: (value: Side) => Side) => { setStored(false); return (view === 'front' ? setFront((value) => value && { ...value, ...change(value) }) : setSide((value) => value && { ...value, ...change(value) })) }
+  const update = (view: View, change: (value: Side) => Side) => { setStored(false); setSaveProblem(''); return (view === 'front' ? setFront((value) => value && { ...value, ...change(value) }) : setSide((value) => value && { ...value, ...change(value) })) }
   const canvasPhoto = (photo: Side | null, view: View) => photo ? { ...photo, points: INFO[view].filter((item) => photo.points[item.id]).map((item) => photo.points[item.id]) } : undefined
   const todo = !front ? 'Add your front photo.' : !side ? 'Now add your side photo.' : !adult ? 'Tick the box about age and consent.' : ''
   const steps: [Step, string, boolean][] = [['photos', 'Photos', true], ['front', 'Front points', Boolean(front && side && adult)], ['side', 'Side points', Boolean(front && side && adult)], ['report', 'Report', complete && adult]]
@@ -361,13 +429,13 @@ export default function App() {
               <button type="button" aria-current={step === 'method' ? 'page' : undefined} onClick={() => go('method')}>How it scores</button>
               <button type="button" aria-current={step === 'stars' ? 'page' : undefined} onClick={() => go('stars')}>Celebs</button>
               <button type="button" aria-current={step === 'support' ? 'page' : undefined} onClick={() => go('support')}>Support</button>
-              {account.user && <button type="button" aria-current={step === 'scans' ? 'page' : undefined} onClick={() => go('scans')}>My reports</button>}
+              {account.user && <button type="button" aria-current={step === 'profile' ? 'page' : undefined} onClick={() => go('profile')}>Profile</button>}
             </div>
           )}
-          <button type="button" className="theme" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} onClick={switchTheme}>
+          <button type="button" className="theme" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} onClick={() => chooseTheme(theme === 'dark' ? 'light' : 'dark')}>
             <svg viewBox="0 0 24 24" aria-hidden="true">{theme === 'dark' ? <><circle cx="12" cy="12" r="4.4" /><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3 7 7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7" /></> : <path d="M20 14.2A8.2 8.2 0 0 1 9.8 4 8.2 8.2 0 1 0 20 14.2Z" />}</svg>
           </button>
-          {accountsOn && <AccountMenu account={account} onResults={() => { setDeleted(false); go('scans') }} />}
+          {accountsOn && <AccountMenu account={account} onProfile={(tab) => { setDeleted(false); go('profile', tab || undefined) }} />}
         </nav>
       </div></header>
 
@@ -390,6 +458,7 @@ export default function App() {
                 <label><input type="radio" name="reference" checked={reference === 'female'} onChange={() => setReference('female')} />Women</label>
               </fieldset>
               <label className="tick-row"><input type="checkbox" checked={adult} onChange={(event) => setAdult(event.target.checked)} />The person in the photos is 18 or older and agrees to this.</label>
+              {account.canSave && account.settings && <label className="tick-row"><input type="checkbox" checked={wants} onChange={(event) => setKeepThis(event.target.checked)} /><span>Save this report to my profile{account.settings.keep === 'numbers' ? ', numbers only' : ', with both photos'}. <button type="button" className="text" onClick={(event) => { event.preventDefault(); go('profile', 'settings') }}>Change</button></span></label>}
               <div className="row dock">
                 <button type="button" className="primary big" disabled={Boolean(todo) || busy !== null} onClick={() => go('front')}>Next, check the points</button>
                 {todo && <p className="todo">{todo}</p>}
@@ -450,32 +519,32 @@ export default function App() {
               asymmetry={front.result.asymmetry}
               skin={front.result.skin}
               hair={{ seen: outcome.seen, stage: outcome.stage, corrected: hair !== undefined }}
-              onHair={setHair}
+              onHair={(next) => { setStored(false); setHair(next) }}
               reference={reference}
-              onReference={setReference}
+              onReference={(next) => { setStored(false); setReference(next) }}
               onFix={(view, point) => { update(view, (value) => ({ ...value, hidden: value.hidden.filter((id) => id !== point) })); go(view, undefined, point) }}
               opened={opened}
               extras={outcome.extras}
-              report={{ reference, hair, front, side }}
               account={account}
-              stored={stored}
-              onStored={() => setStored(true)}
+              keep={{ state: saving ? 'busy' : stored ? 'yes' : due ? 'soon' : 'no', label, problem: saveProblem, onSave: () => { setKeepThis(true); void store() }, onRename: rename, onDiscard: discard }}
               credits={{ front: front.credit, side: side.credit }}
               onPass={() => setPassOpen(true)}
-              onResults={() => go('scans')}
+              onProfile={(tab) => go('profile', tab)}
               onCelebrities={() => { findStars(); go('stars') }}
             />
             {WrittenReport && front.file && <Suspense fallback={null}><WrittenReport file={front.file} /></Suspense>}
             <div className="page row after">
               <button type="button" className="secondary" onClick={() => go('front')}>Edit the points</button>
-              {opened !== undefined && <button type="button" className="secondary" onClick={() => go('scans')}>Back to my reports</button>}
+              {opened !== undefined && <button type="button" className="secondary" onClick={() => go('profile', 'reports')}>Back to my reports</button>}
               <button type="button" className="secondary" onClick={() => { clear(); go('photos') }}>Use new photos</button>
             </div>
           </>
         )}
 
-        {step === 'scans' && notice && <p className="page notice" role="alert">{notice}</p>}
-        {step === 'scans' && (account.user ? <Scans account={account} busy={busy !== null} onOpen={openSaved} onNew={() => { clear(); go('photos') }} onDeleted={() => { clear(); setDeleted(true) }} /> : <section className="page back"><h1>{deleted ? 'Your account is deleted' : 'You are signed out'}</h1><p className="lead">{deleted ? 'Your sign-in and all saved reports with their photos are gone. You can still measure your face without an account.' : 'Your saved reports are safe. Sign in again to see them.'}</p><div className="row"><button type="button" className="primary" onClick={() => go('home')}>Back to the start</button></div></section>)}
+        {step === 'profile' && notice && <p className="page notice" role="alert">{notice}</p>}
+        {step === 'profile' && (account.user
+          ? <Profile account={account} tab={star} busy={busy !== null} theme={choice} onTheme={chooseTheme} onTab={(tab) => go('profile', tab || undefined)} onOpen={openSaved} onNew={() => { clear(); go('photos') }} onGone={(id) => { if (saved?.id === id) { setSaved(undefined); setStored(false); setKeepThis(false); setOpened(undefined) } }} onDeleted={() => { clear(); setDeleted(true) }} />
+          : <section className="page back"><h1>{deleted ? 'Your account is deleted' : 'Your profile'}</h1><p className="lead">{deleted ? 'Your sign-in and all saved reports with their photos are gone. You can still measure your face without an account.' : 'Sign in and every finished report is saved here, with your progress over time.'}</p><div className="row">{!deleted && account.ready && <button type="button" className="primary" onClick={() => account.signIn().catch((error: Error) => setNotice(error.message))}>Sign in with Google</button>}<button type="button" className="secondary" onClick={() => go('home')}>Back to the start</button></div></section>)}
       </main>
 
       {camera && <Camera view={camera} onPhoto={onCameraPhoto} onClose={() => setCamera(null)} />}

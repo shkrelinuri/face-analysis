@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
-import { changeCover, type Celebrity } from '../account/account'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { findOutlines, openImage } from '../analysis/detect'
 import { openPhoto, type Photo } from '../photo/photo'
 import { Commons, type Credit } from './Commons'
@@ -28,12 +27,23 @@ async function around(photo: Chosen): Promise<Place> {
   } catch { return inside(photo, middle) }
 }
 
-/** Lets the owner put a free photo on a celebrity's page. The measurements and the scores stay the same. */
-export function Cover({ star, onDone, onCancel }: { star: Celebrity; onDone: () => void; onCancel: () => void }) {
+type Props = {
+  /** Who to search for. */
+  name: string
+  title: string
+  children: ReactNode
+  action: string
+  /** Shown next to the finished cover, above the button. */
+  extra?: ReactNode
+  blocked?: boolean
+  onSave: (picture: Blob, credit: Credit) => Promise<void>
+  onCancel?: () => void
+}
+
+/** Lets the owner find a free photo and crop it to a cover. */
+export function Cover({ name, title, children, action, extra, blocked, onSave, onCancel }: Props) {
   const [photo, setPhoto] = useState<Chosen>()
   const [place, setPlace] = useState<Place>({ x: 0, y: 0, zoom: 1 })
-  const free = Boolean(star.photo.front) && [star.front_credit, star.side_credit].every((credit) => credit.includes('Wikimedia Commons'))
-  const [remove, setRemove] = useState(!free)
   const [state, setState] = useState('')
   const [problem, setProblem] = useState('')
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -64,19 +74,17 @@ export function Cover({ star, onDone, onCancel }: { star: Celebrity; onDone: () 
       const blob = await new Promise<Blob | null>((resolve) => canvas.current!.toBlob(resolve, 'image/jpeg', 0.86))
       if (!blob) throw new Error('This photo could not be saved. Try another one.')
       // The licenses ask to say that the photo was changed.
-      await changeCover(star.id, blob, { ...photo!.credit, text: `${photo!.credit.text.slice(0, 191)}, cropped` }, Boolean(star.photo.front) && !remove)
-      onDone()
+      await onSave(blob, { ...photo!.credit, text: `${photo!.credit.text.slice(0, 191)}, cropped` })
     } catch (error) { setProblem((error as Error).message); setState('') }
   }
   const move = (x: number, y: number) => setPlace((now) => inside(photo!, { ...now, x: now.x + x, y: now.y + y }))
 
   if (!photo) return (
     <div className="change-cover">
-      <Commons busy={false} start={star.name} uses={[{ id: 'cover', label: 'Use as cover', done: 'Ready' }]} onPick={pick}>
-        <h2>Change the cover photo</h2>
-        <p>Only you see this. It searches Wikimedia Commons for photos you may publish, and fills in the credit. The report and the scores stay the same.</p>
+      <Commons busy={false} start={name} uses={[{ id: 'cover', label: 'Use as cover', done: 'Ready' }]} onPick={pick}>
+        {children}
       </Commons>
-      <button type="button" className="text" onClick={onCancel}>Cancel</button>
+      {onCancel && <button type="button" className="text" onClick={onCancel}>Cancel</button>}
     </div>
   )
   return (
@@ -98,12 +106,12 @@ export function Cover({ star, onDone, onCancel }: { star: Celebrity; onDone: () 
         }}
       />
       <div>
-        <h2>New cover for {star.name}</h2>
+        <h2>{title}</h2>
         <p>Drag the photo to move it.</p>
         <div className="sliders"><label>Zoom <input type="range" min="1" max="4" step="0.05" value={place.zoom} onChange={(event) => setPlace(inside(photo, { ...place, zoom: Number(event.target.value) }))} /><b>{place.zoom.toFixed(1)}</b></label></div>
         <p className="small">Photo: {photo.credit.text}</p>
-        {star.photo.front && <label className="keep"><input type="checkbox" checked={remove} onChange={(event) => setRemove(event.target.checked)} /><span>Also delete the front and side photos I measured from the site. Do this when they are not free to publish. The scores stay, but the photos can&apos;t be brought back.</span></label>}
-        <div className="row"><button type="button" className="primary" disabled={state !== ''} onClick={save}>{state || 'Save the cover'}</button><button type="button" className="secondary" disabled={state !== ''} onClick={() => setPhoto(undefined)}>Pick another photo</button><button type="button" className="text" disabled={state !== ''} onClick={onCancel}>Cancel</button></div>
+        {extra}
+        <div className="row"><button type="button" className="primary" disabled={state !== '' || blocked} onClick={save}>{state || action}</button><button type="button" className="secondary" disabled={state !== ''} onClick={() => setPhoto(undefined)}>Pick another photo</button>{onCancel && <button type="button" className="text" disabled={state !== ''} onClick={onCancel}>Cancel</button>}</div>
         {problem && <p className="notice" role="alert">{problem}</p>}
       </div>
     </div>

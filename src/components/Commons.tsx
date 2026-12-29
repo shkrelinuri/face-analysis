@@ -36,7 +36,9 @@ type Props<T extends string> = { busy: boolean; uses: Use<T>[]; start?: string; 
 
 /** Lets the owner pick free photos for the celebs page. The credit is filled in from the photo's own page. */
 export function Commons<T extends string>({ busy, uses, start = '', children, onPick }: Props<T>) {
-  const [text, setText] = useState(start)
+  /** Follows `start` until the owner types something else. */
+  const [typed, setTyped] = useState<string>()
+  const text = typed ?? start
   const [found, setFound] = useState<Picture[]>()
   const [state, setState] = useState('')
   /** What happens with the picture that was picked, shown right under it. */
@@ -64,7 +66,7 @@ export function Commons<T extends string>({ busy, uses, start = '', children, on
     <section className="commons">
       {children}
       <form className="row" onSubmit={submit}>
-        <input type="search" required aria-label="Who to look for" placeholder="Name, then portrait or profile" value={text} onChange={(event) => setText(event.target.value)} />
+        <input type="search" required aria-label="Who to look for" placeholder="Name, then portrait or profile" value={text} onChange={(event) => setTyped(event.target.value)} />
         <button type="submit" className="primary">Search</button>
         <span role="status">{state}</span>
       </form>

@@ -39,5 +39,5 @@ Build with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for accounts.
 
 ```sh
 npm test
-psql -f tests/database/setup.sql -f supabase/migrations/20261227180000_accounts.sql -f supabase/migrations/20261227200000_reports_and_celebrities.sql -f supabase/migrations/20261229180000_celebrity_covers.sql -f tests/database/access.sql -f tests/database/reports.sql
+psql -f tests/database/setup.sql $(printf ' -f %s' supabase/migrations/*.sql) -f tests/database/access.sql -f tests/database/reports.sql -f tests/database/profiles.sql
 ```

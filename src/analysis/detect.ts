@@ -3,6 +3,7 @@ import { asymmetry, type Points } from '../face/measure'
 import type { FrontExtras } from '../face/points'
 import { readFrontHair, readSideHair, type FrontHair, type SideHair } from '../face/hair'
 import { faceSide, headBox, readProfile, type Facing } from '../face/profile'
+import { SIZE, findSide, readNetwork, type Network, type Turn } from '../face/sidenet'
 import { readSkin, skinAreas, type SkinStats } from '../face/skin'
 import { FACE_OUTLINE, analyze, headPose, type Analysis, type Point } from './metrics'
 
@@ -58,6 +59,52 @@ function getSegmenter(kind: 'person' | 'hair') {
   }))
   segmenters[kind].catch(() => { delete segmenters[kind] })
   return segmenters[kind]
+}
+
+let network: Promise<Network> | null = null
+function getNetwork() {
+  network ??= fetch(`${base}models/side_points.bin`).then(async (response) => { if (!response.ok) throw new Error(); return readNetwork(await response.arrayBuffer()) })
+  network.catch(() => { network = null })
+  return network
+}
+
+/** Looks for a head from the side. The network only knows heads that look right, so the photo is mirrored for the others. */
+async function findSidePoints(source: HTMLCanvasElement, mask: { data: Float32Array; width: number; height: number }, known?: Facing) {
+  const { width, height } = source
+  const net = await getNetwork()
+  // The same picture with everything behind the person painted grey.
+  const cover = document.createElement('canvas')
+  cover.width = mask.width
+  cover.height = mask.height
+  const paint = cover.getContext('2d')!
+  const grey = paint.createImageData(mask.width, mask.height)
+  for (let index = 0; index < mask.data.length; index += 1) { grey.data.fill(128, index * 4, index * 4 + 3); grey.data[index * 4 + 3] = 255 * (1 - mask.data[index]) }
+  paint.putImageData(grey, 0, 0)
+  const small = document.createElement('canvas')
+  small.width = SIZE
+  small.height = SIZE
+  const context = small.getContext('2d', { willReadFrequently: true })!
+  context.imageSmoothingQuality = 'high'
+  const look = (mirrored: boolean) => {
+    const cut = ({ a, b, c, d }: Turn, plain: boolean) => {
+      context.setTransform(1, 0, 0, 1, 0, 0)
+      context.fillStyle = '#808080'
+      context.fillRect(0, 0, SIZE, SIZE)
+      context.setTransform(a, b, -b, a, c, d)
+      if (mirrored) context.transform(-1, 0, 0, 1, width, 0)
+      context.drawImage(source, 0, 0)
+      if (plain) context.drawImage(cover, 0, 0, width, height)
+      return context.getImageData(0, 0, SIZE, SIZE).data
+    }
+    // The head fills about half of this picture. Try a few sizes, in case the outline was misread.
+    const wide = [1.35, 1, 1.8].map((zoom): Turn => { const scale = (SIZE / height) * zoom; return { a: scale, b: 0, c: SIZE / 2 - (width / 2) * scale, d: SIZE / 2 - height * 0.47 * scale } })
+    const found = findSide(net, cut, wide)
+    return found && { ...found, facing: mirrored ? 'left' as const : 'right' as const, points: mirrored ? Object.fromEntries(Object.entries(found.points).map(([id, { x, y }]) => [id, { x: width - x, y }])) : found.points }
+  }
+  const right = known === 'left' ? null : look(false)
+  await pause()
+  const left = known === 'right' ? null : look(true)
+  return right && (!left || right.sure >= left.sure) ? right : left
 }
 
 async function segment(kind: 'person' | 'hair', canvas: HTMLCanvasElement) {
@@ -369,8 +416,9 @@ export async function analyzeSide(url: string, known?: Facing): Promise<SideResu
     const turned = yaw !== undefined && Math.abs(yaw) < 62
 
     await pause()
-    const box = headBox(await segment('person', canvas))
-    if (!box) return nothing
+    const whole = await segment('person', canvas)
+    const middle = Math.min(canvas.width, canvas.height)
+    const box = headBox(whole) ?? [(canvas.width - middle) / 2, 0, middle, middle]
     // Look again at only the head, so its outline gets all of the model's detail.
     const area = box.map((value) => value / scale) as [number, number, number, number]
     const zoom = 900 / area[3]
@@ -378,8 +426,12 @@ export async function analyzeSide(url: string, known?: Facing): Promise<SideResu
     const mask = await segment('person', head.canvas)
     await pause()
     const hairMask = await segment('hair', head.canvas)
-    const side = known ?? (yaw === undefined ? faceSide(mask, hairMask.data) : yaw > 0 ? 'right' : 'left')
-    const profile = readProfile({ ...mask, image: head.context.getImageData(0, 0, mask.width, mask.height).data }, side)
+    await pause()
+    // Without the network the outline alone still gives most points.
+    const seen = await findSidePoints(head.canvas, mask, known).catch(() => null)
+    const sure = seen && (known || seen.sure > 0.25) ? seen : null
+    const side = known ?? sure?.facing ?? (yaw === undefined ? faceSide(mask, hairMask.data) : yaw > 0 ? 'right' : 'left')
+    const profile = readProfile({ ...mask, image: head.context.getImageData(0, 0, mask.width, mask.height).data }, side, sure?.points)
     if (!profile && turned) throw new RangeError()
     if (!profile) return nothing
     const at = (found: typeof mask) => (x: number, y: number) => (x < 0 || y < 0 || x >= found.width || y >= found.height ? 0 : found.data[Math.floor(y) * found.width + Math.floor(x)])

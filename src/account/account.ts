@@ -24,6 +24,9 @@ const database = () => (client ??= import('@supabase/supabase-js').then(({ creat
 /** What a signed-in person has saved. The rating is worked out from the values when it is read. */
 export type Scan = { id: string; created_at: string; label: string; reference: Reference; readings: Record<string, number>; photos: boolean; rating: Rating }
 type Kept = Photo & { points: Points; found: Points; hidden: string[]; seen: string[] }
+/** What people choose on their profile. `keep` is what happens with a finished report. */
+export type Settings = { name: string; picture: string | null; reference: Reference; keep: 'photos' | 'numbers' | 'ask' }
+const STANDARD: Settings = { name: '', picture: null, reference: 'male', keep: 'photos' }
 export type Report = {
   reference: Reference
   hair?: number | null
@@ -58,6 +61,8 @@ export function useAccount() {
   const [waiting, setWaiting] = useState(false)
   const [ready, setReady] = useState(false)
   const [owner, setOwner] = useState(false)
+  /** Null until they are read, so nothing is saved against someone's choice. */
+  const [settings, setSettings] = useState<Settings | null>(null)
   const id = useRef<string | undefined>(undefined)
 
   const check = useCallback(async () => {
@@ -78,13 +83,17 @@ export function useAccount() {
     void database().then((db) => {
       if (gone) return
       const { data } = db.auth.onAuthStateChange((_event, session) => {
+        const fresh = id.current !== session?.user.id
         id.current = session?.user.id
         setUser(session?.user ?? null)
         if (!session) { setPass(false); setOwner(false) }
+        if (!session || fresh) setSettings(null)
         // Database calls inside this callback would wait for each other.
         window.setTimeout(() => {
           void check()
-          if (session) void db.rpc('is_owner').then(({ data: yes }) => setOwner(yes === true))
+          if (!session || !fresh) return
+          void db.rpc('is_owner').then(({ data: yes }) => setOwner(yes === true))
+          void db.from('profiles').select('name, picture, reference, keep').maybeSingle().then(({ data: saved, error }) => { if (!error && id.current === session.user.id) setSettings({ ...STANDARD, ...(saved as Settings | null) }) })
         }, 0)
       })
       stop = () => data.subscription.unsubscribe()
@@ -119,8 +128,15 @@ export function useAccount() {
   }
   const signOut = async () => { await (await database()).auth.signOut({ scope: 'local' }) }
   const remove = async () => { await call('delete-account'); await signOut() }
+  const change = async (part: Partial<Settings>) => {
+    const next = { ...(settings ?? STANDARD), ...part }
+    const { error } = await (await database()).from('profiles').upsert({ user_id: await person(), ...next })
+    if (error) throw new Error('This was not saved. Try again in a minute.')
+    setSettings(next)
+  }
+  const name = settings?.name || (user?.user_metadata?.full_name as string | undefined) || user?.email || 'You'
 
-  return { user, pass, waiting, ready, owner, signIn, signOut, buy, remove, open: !paymentsOn || pass, canSave: Boolean(user) && (!paymentsOn || pass) }
+  return { user, name, settings, change, pass, waiting, ready, owner, signIn, signOut, buy, remove, open: !paymentsOn || pass, canSave: Boolean(user) && (!paymentsOn || pass) }
 }
 export type Account = ReturnType<typeof useAccount>
 
@@ -149,32 +165,60 @@ const upload = async (bucket: string, path: string, body: Blob) => {
   if (error) throw error
 }
 
-/** Saves the numbers, and with `report` also the two photos and the points, in the person's private folder. */
-export async function saveScan(rating: Rating, measured: Measured[], extras: Extras, reference: Reference, label: string, report?: Report) {
+const small = (points: { x: number; y: number; z?: number }[]) => points.map(({ x, y, z }) => ({ x: round4(x), y: round4(y), z: z === undefined ? undefined : round4(z) }))
+/** The points and choices of a report as a file, with the two smaller photos they belong to. */
+async function packReport(report: Report) {
+  const [front, side] = await Promise.all([pack(report.front), pack(report.side)])
+  const result = { ...report.front.result, width: front.data.width, height: front.data.height, landmarks: small(report.front.result.landmarks), readings: report.front.result.readings.map(small) }
+  const { file: _file, crop: _crop, ...frontData } = front.data as Kept & { file?: File; crop?: unknown }
+  const { crop: _side, ...sideData } = side.data as Report['side'] & { crop?: unknown }
+  return { front: front.blob, side: side.blob, body: new Blob([JSON.stringify({ reference: report.reference, hair: report.hair, front: { ...frontData, result }, side: sideData })], { type: 'application/json' }) }
+}
+
+export type SavedAs = { id: string; photos: boolean }
+/**
+ * Saves the numbers, and with `photos` also the two photos and the points, in the person's private folder.
+ * `saved` is where this report is kept already. Then that one is brought up to date, and no second one is made.
+ */
+export async function saveScan(rating: Rating, measured: Measured[], extras: Extras, report: Report, { photos, label, saved }: { photos: boolean; label: string; saved?: SavedAs }): Promise<SavedAs> {
   const db = await database()
   const who = await person()
-  const { data, error } = await db.from('scans').insert({
-    label: label.trim().slice(0, 60), reference, overall: Math.round(rating.overall * 10), harmony: Math.round((rating.pillars.harmony ?? 0) * 10), groups: rating.groups, photos: Boolean(report), ...columns(measured, extras),
-  }).select('id').single()
+  const files = db.storage.from('reports')
+  const row = { label: label.trim().slice(0, 60), reference: report.reference, overall: Math.round(rating.overall * 10), harmony: Math.round((rating.pillars.harmony ?? 0) * 10), groups: rating.groups, ...columns(measured, extras) }
+  if (saved) {
+    const { data, error } = await db.from('scans').update(row).eq('id', saved.id).select('id')
+    if (error) throw new Error('The report was not saved. Try again in a minute.')
+    if (data.length) {
+      if (saved.photos) {
+        const path = paths(who, saved.id)[2]
+        const { body } = await packReport(report)
+        await files.remove([path])
+        try { await upload('reports', path, body) } catch { throw new Error('The changed points were not saved. Try again in a minute.') }
+      }
+      return saved
+    }
+    // Deleted in the meantime, or saved by another account, so it is saved as a new one.
+  }
+  const { data, error } = await db.from('scans').insert({ ...row, photos }).select('id').single()
   if (error) throw new Error('The report was not saved. Try again in a minute.')
-  if (!report) return
+  if (!photos) return { id: data.id, photos }
   try {
-    const [front, side] = await Promise.all([pack(report.front), pack(report.side)])
-    const small = (points: { x: number; y: number; z?: number }[]) => points.map(({ x, y, z }) => ({ x: round4(x), y: round4(y), z: z === undefined ? undefined : round4(z) }))
-    const result = { ...report.front.result, width: front.data.width, height: front.data.height, landmarks: small(report.front.result.landmarks), readings: report.front.result.readings.map(small) }
-    const { file: _file, crop: _crop, ...frontData } = front.data as Kept & { file?: File; crop?: unknown }
-    const { crop: _side, ...sideData } = side.data as Report['side'] & { crop?: unknown }
-    const body = JSON.stringify({ reference: report.reference, hair: report.hair, front: { ...frontData, result }, side: sideData })
+    const { front, side, body } = await packReport(report)
     const [one, two, three] = paths(who, data.id)
-    await upload('reports', one, front.blob)
-    await upload('reports', two, side.blob)
-    await upload('reports', three, new Blob([body], { type: 'application/json' }))
+    await upload('reports', one, front)
+    await upload('reports', two, side)
+    await upload('reports', three, body)
+    return { id: data.id, photos }
   } catch {
     // Half a report is no use, so nothing is left behind.
-    await db.storage.from('reports').remove(paths(who, data.id))
+    await files.remove(paths(who, data.id))
     await db.from('scans').delete().eq('id', data.id)
-    throw new Error('The photos could not be saved, so nothing was saved. Try again in a minute. An account holds up to 60 reports with photos.')
+    throw new Error('The photos could not be saved, so nothing was saved. Try again in a minute. A profile holds up to 60 reports with photos.')
   }
+}
+export async function renameScan(id: string, label: string) {
+  const { data, error } = await (await database()).from('scans').update({ label: label.trim().slice(0, 60) }).eq('id', id).select('id')
+  if (error || !data.length) throw new Error('The name was not changed. Try again in a minute.')
 }
 export async function loadScans(): Promise<Scan[]> {
   const { data, error } = await (await database()).from('scans').select('id, created_at, label, reference, readings, photos, marks, stage, asymmetry').order('created_at', { ascending: false })
@@ -193,7 +237,7 @@ export async function openReport(scan: string): Promise<Report> {
   const report = JSON.parse(await data.text()) as Report
   return { ...report, front: { ...report.front, blob: front, url: URL.createObjectURL(front) }, side: { ...report.side, blob: side, url: URL.createObjectURL(side) } }
 }
-export async function deleteScan({ id, photos }: Scan) {
+export async function deleteScan({ id, photos }: SavedAs) {
   const db = await database()
   // Photos first: a file without its row would be out of the person's sight.
   if (photos) {
@@ -216,6 +260,20 @@ export async function loadCelebrities(): Promise<Celebrity[]> {
   }))
 }
 export type CelebrityText = Pick<Celebrity, 'name' | 'known_for' | 'front_credit' | 'side_credit' | 'source'>
+type Picture = { blob: Blob; credit: { text: string; page: string } }
+const coverName = () => `cover-${Date.now()}.jpg`
+/** Adds someone with a free cover photo. The two measured photos are not uploaded at all. */
+export async function addWithCover({ name, known_for }: Pick<Celebrity, 'name' | 'known_for'>, measured: Measured[], extras: Extras, reference: Reference, { blob, credit }: Picture) {
+  const db = await database()
+  // A new name each time, because browsers keep the old picture of the same name.
+  const cover = coverName()
+  const { data, error } = await db.from('celebrities').insert({ name: name.trim(), known_for, reference, ...columns(measured, extras), cover, cover_credit: credit.text, cover_source: credit.page, measured_shown: false }).select('id').single()
+  if (error) throw new Error('Not added. Fill in the name, or sign in again and try once more.')
+  try { await upload('celebrities', `${data.id}/${cover}`, blob) } catch {
+    await deleteCelebrity(data.id)
+    throw new Error('The photo could not be added. Try again in a minute.')
+  }
+}
 export async function addCelebrity(text: CelebrityText, measured: Measured[], extras: Extras, reference: Reference, photos: Record<View, Photo>) {
   const db = await database()
   const [front, side] = await Promise.all([shrink(photos.front, 1000), shrink(photos.side, 1000)])
@@ -240,8 +298,7 @@ export async function deleteCelebrity(id: string) {
 export async function changeCover(id: string, picture: Blob, credit: { text: string; page: string }, keepMeasured: boolean) {
   const db = await database()
   const bucket = db.storage.from('celebrities')
-  // A new name each time, because browsers keep the old picture of the same name.
-  const cover = `cover-${Date.now()}.jpg`
+  const cover = coverName()
   try { await upload('celebrities', `${id}/${cover}`, picture) } catch { throw new Error('The photo could not be saved. Try again in a minute.') }
   const { data, error } = await db.from('celebrities').update({ cover, cover_credit: credit.text, cover_source: credit.page, measured_shown: keepMeasured }).eq('id', id).select('id')
   if (error || !data?.length) {

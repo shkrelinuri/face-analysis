@@ -1,7 +1,8 @@
 import { headFrame, type Point, type Points } from './measure.ts'
 
-// Finds profile points on the outline of a head seen from the side. The face model can't see full side views,
-// but the outline alone holds every point between the forehead and the throat.
+// Finds profile points on the outline of a head seen from the side. The outline is exact, but it can't tell a
+// collar from a chin or see the ear. So a small network (sidenet.ts) says roughly where every point is, and the
+// outline then places the ones that lie on it.
 
 /** How much of each pixel belongs to the person, 0 to 1. */
 export type PersonMask = { data: ArrayLike<number>; width: number; height: number; /** The photo itself at the same size, RGBA. */ image?: ArrayLike<number> }
@@ -191,22 +192,90 @@ export function faceSide(person: PersonMask, hair: ArrayLike<number>): Facing | 
 
 export type Profile = { points: Points; facing: Facing }
 
-/** Points in mask pixels, or null when the outline does not look like a face from the side. */
-export function readProfile(mask: PersonMask, known?: Facing): Profile | null {
-  const right = known === 'left' ? null : readFacingRight(mask)
+/**
+ * Points in mask pixels, or null when the outline does not look like a face from the side.
+ * `seen` is what the network found. Without it, the ear, the jaw corner and the nose wing are average positions.
+ */
+export function readProfile(mask: PersonMask, known?: Facing, seen?: Points): Profile | null {
   const mirror = (index: number) => index - 2 * (index % mask.width) + mask.width - 1
-  const flipped: PersonMask = {
+  const across = (points: Points): Points => Object.fromEntries(Object.entries(points).map(([id, point]) => [id, { x: mask.width - 1 - point.x, y: point.y }]))
+  const flipped = (): PersonMask => ({
     ...mask,
     data: Float32Array.from({ length: mask.width * mask.height }, (_, index) => mask.data[mirror(index)]),
     image: mask.image && Uint8ClampedArray.from({ length: mask.width * mask.height * 4 }, (_, index) => mask.image![mirror(index >> 2) * 4 + (index & 3)]),
+  })
+  if (seen && known) {
+    const [view, points] = known === 'right' ? [mask, seen] : [flipped(), across(seen)]
+    const joined = join(readFacingRight(view), points)
+    return { points: known === 'right' ? joined : across(joined), facing: known }
   }
-  const left = known === 'right' ? null : readFacingRight(flipped)
+  const right = known === 'left' ? null : readFacingRight(mask)
+  const left = known === 'right' ? null : readFacingRight(flipped())
   if (!right && !left) return null
-  if (right && (!left || right.quality >= left.quality)) return { points: right.points, facing: 'right' }
-  return { points: Object.fromEntries(Object.entries(left!.points).map(([id, point]) => [id, { x: mask.width - 1 - point.x, y: point.y }])), facing: 'left' }
+  if (right && (!left || right.quality >= left.quality)) return { points: { ...right.points, ...skull(right, right.points) }, facing: 'right' }
+  return { points: across({ ...left!.points, ...skull(left!, left!.points) }), facing: 'left' }
 }
 
-function readFacingRight(mask: PersonMask): { points: Points; quality: number } | null {
+const INSIDE = ['alar', 'gonion', 'tragus']
+const SKULL = ['crown', 'occiput', 'nape']
+
+/** Takes each point from the outline when the network agrees with it, and from the network when not. Both look right. */
+function join(outline: Reading | null, seen: Points): Points {
+  const face = size(minus(seen.nasion, seen.menton))
+  const far = (id: string) => size(minus(outline!.points[id], seen[id])) / face
+  const points: Points = {}
+  for (const id of Object.keys(seen)) {
+    if (SKULL.includes(id)) continue
+    points[id] = seen[id]
+    if (!outline?.points[id] || INSIDE.includes(id)) continue
+    if (far(id) < 0.09) { points[id] = outline.points[id]; continue }
+    // Another point was meant, but the outline itself is still the most exact line in the photo.
+    const nearest = outline.path.reduce((best, point) => (size(minus(point, seen[id])) < size(minus(best, seen[id])) ? point : best))
+    if (size(minus(nearest, seen[id])) < face * 0.05) points[id] = nearest
+  }
+  const { nasion, noseTip } = points
+  // Where the skull is, compared with the ear. The unit is the distance from nose bridge to chin.
+  const { forward, up } = headFrame({ tragus: points.tragus, nasion, menton: points.menton, noseTip, throat: points.throat })
+  const above = (point: Point) => (minus(point, points.tragus).x * up.x + minus(point, points.tragus).y * up.y) / face
+  const behind = (point: Point) => -(minus(point, points.tragus).x * forward.x + minus(point, points.tragus).y * forward.y) / face
+  const from = (high: number, deep: number) => add(add(points.tragus, up, high * face), forward, -deep * face)
+  const fits: Record<string, (point: Point) => boolean> = {
+    crown: (point) => above(point) > 0.85 && above(point) < 1.9 && Math.abs(behind(point) - 0.1) < 0.7,
+    occiput: (point) => behind(point) > 0.55 && behind(point) < 1.45 && above(point) > -0.35 && above(point) < 1.2,
+    nape: (point) => behind(point) > 0.15 && behind(point) < 1.1 && above(point) < 0.1 && above(point) > -1.2,
+  }
+  const average: Points = { crown: from(1.24, 0.12), occiput: from(0.42, 0.84), nape: from(-0.5, 0.58) }
+  const traced = outline ? skull(outline, points) : {}
+  for (const id of SKULL) points[id] = [traced[id], seen[id], average[id]].find((point) => point && fits[id](point)) ?? average[id]
+  if (points.crown === traced.crown) return { ...points, foreheadTop: traced.foreheadTop }
+  const rise = above(points.crown) - above(points.glabella)
+  return { ...points, foreheadTop: add(add(points.glabella, up, rise * 0.42 * face), forward, -0.05 * face) }
+}
+
+/** What the outline alone says. `path` runs from the top of the head down the face, `full` goes all around. */
+type Reading = { points: Points; path: Point[]; full: Point[]; headWidth: number; quality: number }
+
+/** The outline points furthest up and furthest back once the head is level. Hair is part of the outline. */
+function skull({ full, path, headWidth }: Reading, { tragus, nasion, menton, noseTip, noseBase, throat, glabella }: Points): Points {
+  const { forward, up } = headFrame({ tragus, nasion, menton, noseTip, throat })
+  const outline = smoothPath(full, Math.max(1.5, headWidth * 0.012))
+  const heightOf = (point: Point) => point.x * up.x + point.y * up.y
+  const depthOf = (point: Point) => point.x * forward.x + point.y * forward.y
+  const chinHeight = heightOf(menton)
+  const headPart = outline.filter((point) => heightOf(point) > chinHeight)
+  const crown = headPart.reduce((best, point) => (heightOf(point) > heightOf(best) ? point : best))
+  const occiput = headPart.reduce((best, point) => (depthOf(point) < depthOf(best) && heightOf(point) > heightOf(noseBase) - headWidth * 0.05 ? point : best), crown)
+  const lowEnd = heightOf(occiput) - headWidth * 0.95
+  const behind = outline.filter((point) => depthOf(point) < depthOf(tragus) && heightOf(point) < heightOf(occiput) && heightOf(point) > lowEnd)
+  const nape = behind.reduce((best, point) => (depthOf(point) > depthOf(best) ? point : best), behind[0] ?? occiput)
+  const rise = heightOf(crown) - heightOf(glabella)
+  const off = (point: Point) => Math.abs(heightOf(point) - heightOf(glabella) - rise * 0.42)
+  const brow = path.reduce((best, point, index) => (size(minus(point, glabella)) < size(minus(path[best], glabella)) ? index : best), 0)
+  const foreheadTop = path.slice(0, brow + 1).reduce((best, point) => (off(point) < off(best) ? point : best), path[brow])
+  return { crown, occiput, nape, foreheadTop }
+}
+
+function readFacingRight(mask: PersonMask): Reading | null {
   const { inside, found } = largestArea(mask)
   if (!found) return null
   const { width, height } = mask
@@ -285,7 +354,7 @@ function readFacingRight(mask: PersonMask): { points: Points; quality: number } 
   const glabella = furthest(path, Math.max(0, browTop), nasion.index, 1).index
   const dorsum = Math.round((nasion.index + noseTip) / 2)
 
-  // The ear, jaw corner and nose wing are inside the outline, so they start at average positions.
+  // The ear, jaw corner and nose wing are inside the outline, so these are only average positions.
   const [n, sn, me] = [path[nasion.index], path[noseBase], path[menton]]
   const nose = minus(n, sn)
   const turn = (-67 * Math.PI) / 180
@@ -295,31 +364,15 @@ function readFacingRight(mask: PersonMask): { points: Points; quality: number } 
   const gonion = add(add(tragus, jaw, 0.42), { x: -jaw.y, y: jaw.x }, 0.27)
   const alar = add(tip, { x: back.x / size(back), y: back.y / size(back) }, size(nose) * 0.54)
 
-  // The skull: the outline points furthest up and furthest back once the head is level. Hair is part of the outline.
-  const { forward, up } = headFrame({ tragus, nasion: n, menton: me, noseTip: tip, throat: path[throat] })
-  const outline = smoothPath(full, Math.max(1.5, headWidth * 0.012))
-  const heightOf = (point: Point) => point.x * up.x + point.y * up.y
-  const depthOf = (point: Point) => point.x * forward.x + point.y * forward.y
-  const chinHeight = heightOf(me)
-  const headPart = outline.filter((point) => heightOf(point) > chinHeight)
-  const crown = headPart.reduce((best, point) => (heightOf(point) > heightOf(best) ? point : best))
-  const occiput = headPart.reduce((best, point) => (depthOf(point) < depthOf(best) && heightOf(point) > heightOf(sn) - headWidth * 0.05 ? point : best), crown)
-  const lowEnd = heightOf(occiput) - headWidth * 0.95
-  const behind = outline.filter((point) => depthOf(point) < depthOf(tragus) && heightOf(point) < heightOf(occiput) && heightOf(point) > lowEnd)
-  const nape = behind.reduce((best, point) => (depthOf(point) > depthOf(best) ? point : best), behind[0] ?? occiput)
-  const brow = path[glabella]
-  const rise = heightOf(crown) - heightOf(brow)
-  const foreheadTop = path.slice(0, glabella + 1).reduce((best, point) => (Math.abs(heightOf(point) - heightOf(brow) - rise * 0.42) < Math.abs(heightOf(best) - heightOf(brow) - rise * 0.42) ? point : best), brow)
-
   const quality = noseBaseFind.distance + nasion.distance + depth
   if (nasion.distance < headWidth * 0.012 || noseBaseFind.distance < headWidth * 0.015) return null
   const at = (index: number) => path[index]
   return {
-    quality,
+    quality, path, full, headWidth,
     points: {
       glabella: at(glabella), nasion: n, dorsum: at(dorsum), noseTip: tip, columella: at(columella), noseBase: sn, alar,
       lipUpper: at(lipUpper), stomion: at(noseBase + mouth), lipLower: at(lipLower), chinFold: at(chinFold), pogonion: at(pogonion), menton: me,
-      throat: at(throat), gonion, tragus, crown, occiput, nape, foreheadTop,
+      throat: at(throat), gonion, tragus,
     },
   }
 }

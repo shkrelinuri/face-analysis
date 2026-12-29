@@ -24,7 +24,7 @@ Twenty-five are shown but not scored, because I found no average that fits how t
 
 1. **Photos:** both the front and the side photo come first. Click a canvas, drop, paste, or use the camera.
 2. **Front points:** [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) reads the face five more times, slightly zoomed and turned, and the readings are averaged. A hair model finds the hairline and a person model finds the neck.
-3. **Side points:** face models fail at a full side view, so `src/face/profile.ts` traces the outline of the head and finds the nose, lips, chin, throat, crown and back of the head on it. The hair tells which way the head looks.
+3. **Side points:** face models fail at a full side view, so I trained a small network for it (0.4 MB, `src/face/sidenet.ts`). It learned from 40,000 drawings of random 3D heads, no photos, and finds the ear, the jaw corner and 17 more points. `src/face/profile.ts` then traces the outline of the head for the exact place of every point that lies on it. [How it was made](docs/side-model.md).
 4. **Check:** the page walks through all 61 points one by one, next to an example. Every point can be dragged, with a magnifier. Photos and points are kept in IndexedDB for the tab, so a refresh does not lose them. Points the models only guess, such as the ear and the skull under the hair, are scored only once the person has confirmed them.
 5. **Straighten:** `src/face/straight.ts` uses the depth of each point to level a leaning head and to undo the stretch of a close selfie. The camera distance comes from the focal length in the photo or from the person. On a 3D head seen from known positions, the average error fell from 0.55 to 0.35 standard deviations at a 15° tilt, and from 0.76 to 0.42 at 40 cm.
 6. **Compare:** each value is turned into standard deviations from the average for men or women. `src/face/photo.ts` first corrects the study averages for photos, because a point on a photo is not what a caliper measures. The skull is measured as if the head were level, even in a tilted photo.
@@ -42,9 +42,9 @@ The overall score is a weighted geometric mean, so a weak pillar pulls it down m
 
 ## Accounts
 
-Signing in is optional. A saved report holds the numbers, and with the photos also a small copy of both and their points, so it opens again exactly as it was. Photos sit in a private Supabase bucket behind row level security, and are deleted with the report or the account. Reports are scored again from their values when they are read, so old and new ones stay comparable.
+Signing in is optional. A signed-in person has a profile with their latest score, all reports, progress over time and settings. Finished reports are saved there by themselves, with photos, as numbers only, or only on request. Moving a point later updates the same report. A saved report holds the numbers, and with the photos also a small copy of both and their points, so it opens again exactly as it was. Photos sit in a private Supabase bucket behind row level security, and are deleted with the report or the account. Reports are scored again from their values when they are read, so old and new ones stay comparable.
 
-The Celebs pages are filled by the site owner from the report screen. The owner can search Wikimedia Commons for photos with a free license, and the credits are filled in. A cover photo can be changed later without touching the scores, and the measured photos can be taken off the site.
+The Celebs pages are filled by the site owner from the report screen. Someone can be added with a photo from Wikimedia Commons, where the license and the credit are filled in, or with the two measured photos and their source. A cover photo can be changed later without touching the scores, and the measured photos can be taken off the site.
 
 ## Where the averages come from
 

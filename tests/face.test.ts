@@ -5,6 +5,7 @@ import { DEFINITIONS, GROUPS, SOURCES, angleAt, asymmetry, matchFor, measure, no
 import { FRONT_POINTS, SIDE_POINTS, frontPoints } from '../src/face/points.ts'
 import { hairStage, readFrontHair, readSideHair } from '../src/face/hair.ts'
 import { faceSide, headBox, readProfile } from '../src/face/profile.ts'
+import { FOUND, SIZE, back, findIn, forth, readNetwork, upright } from '../src/face/sidenet.ts'
 import { readSkin, skinScore } from '../src/face/skin.ts'
 import { APART, PILLARS, impacts, rate, rateSaved, scale, skinScale, symmetryScale, together, type Scored } from '../src/face/pillars.ts'
 
@@ -211,6 +212,34 @@ test('the outline of a side photo gives the profile points, whichever way it fac
     const [left, top, size, tall] = headBox(mask)!
     assert.ok(left < 130 && top < 145 && left + size > side.noseTip.x && top + tall > side.throat.y)
   }
+})
+
+test('the network places the ear and the jaw corner, and wins over a misread outline', () => {
+  for (const mirrored of [false, true]) {
+    const at = (points: Points) => (mirrored ? change(points, (x, y) => [899 - x, y]) : points)
+    // The network is a few pixels off, and one point is where the outline does not expect it.
+    const seen = at({ ...change(side, (x, y) => [x + 4, y - 3]), menton: { x: side.menton.x - 60, y: side.menton.y + 2 } })
+    const { points, facing } = readProfile(outline(mirrored), mirrored ? 'left' : 'right', seen)!
+    assert.equal(facing, mirrored ? 'left' : 'right')
+    for (const id of ['tragus', 'gonion', 'alar']) assert.deepEqual(points[id], seen[id])
+    assert.ok(Math.hypot(points.menton.x - seen.menton.x, points.menton.y - seen.menton.y) < 30)
+    assert.ok(Math.hypot(points.noseTip.x - at(side).noseTip.x, points.noseTip.y - side.noseTip.y) < 22)
+    assert.ok(['crown', 'occiput', 'nape', 'foreheadTop'].every((id) => Number.isFinite(points[id].x)))
+  }
+  // Without any outline the network alone still gives every point.
+  const { points } = readProfile({ data: new Float32Array(900 * 1125), width: 900, height: 1125 }, 'right', side)!
+  assert.ok(SIDE_POINTS.every(({ id }) => Number.isFinite(points[id].x) && Number.isFinite(points[id].y)))
+})
+
+test('the network file opens, and points come back to where they were', () => {
+  const file = readFileSync(new URL('../public/models/side_points.bin', import.meta.url))
+  const found = findIn(readNetwork(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer), new Uint8ClampedArray(SIZE * SIZE * 4).fill(128))
+  assert.deepEqual(Object.keys(found), [...FOUND])
+  assert.ok(Object.values(found).every(({ sure }) => sure < 0.5), 'an empty picture has no head in it')
+  const view = upright({ x: 610, y: 300 }, { x: 590, y: 640 })
+  const there = forth(view, { x: 333, y: 444 })
+  assert.ok(Math.hypot(back(view, there).x - 333, back(view, there).y - 444) < 1e-6)
+  assert.ok(Math.abs(forth(view, { x: 610, y: 300 }).x - 0.9 * SIZE) < 1e-6)
 })
 
 test('hair tells which way the head looks', () => {

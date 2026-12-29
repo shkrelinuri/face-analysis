@@ -45,7 +45,7 @@ export function Landing({ sample, measured, stars, onStart, onMethod, onStars }:
             <button type="button" className="primary big" onClick={onStart}>Measure my face</button>
             <button type="button" className="secondary big" onClick={() => document.getElementById('pillars')?.scrollIntoView()}>See the four pillars</button>
           </div>
-          <p className="promise">Photos stay on your device unless you save them.</p>
+          <p className="promise">No account needed. Without one, your photos never leave your device.</p>
         </div>
         <div className="hero-faces">
           <div className="hero-notes">{(['front', 'side'] as const).map((view) => { const item = tour(view); return <p key={view}>{item && <><b>{item.label} {item.text}</b><span>average {item.average}</span></>}</p> })}</div>
@@ -85,7 +85,7 @@ export function Landing({ sample, measured, stars, onStart, onMethod, onStars }:
         <ol>
           <li><h3>Add both photos</h3><p>One from the front, one exactly from the side. Upload them, paste them or use the camera.</p></li>
           <li><h3>Check the points</h3><p>The points are placed for you. Drag any that are off, and confirm the few that are hard to see.</p></li>
-          <li><h3>Read and keep your report</h3><p>See what lifts and lowers your score. {accountsOn ? 'Save the report with its photos, open it again later and follow your progress.' : 'Save it as a picture or a PDF.'}</p></li>
+          <li><h3>Read and keep your report</h3><p>See what lifts and lowers your score. {accountsOn ? 'Sign in and every report is saved to your profile, so you can open it again and follow your progress.' : 'Save it as a picture or a PDF.'}</p></li>
         </ol>
       </section>
 

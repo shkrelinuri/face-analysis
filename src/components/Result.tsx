@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { GROUPS, NORWOOD, SOURCES, type Group, type Measured, type Reference, type View } from '../face/measure'
 import { APART, PILLARS, impacts, pull, type Extras, type Pillar, type Rating } from '../face/pillars'
-import { FREE_GROUPS, PRICE, addCelebrity, paymentsOn, saveScan, type Account, type CelebrityText, type Report } from '../account/account'
+import { FREE_GROUPS, PRICE, addCelebrity, addWithCover, type Account, type CelebrityText } from '../account/account'
 import type { HairReading } from '../face/hair'
 import type { SkinStats } from '../face/skin'
 import { drawCard } from '../photo/card'
 import { saveFile } from '../photo/photo'
 import type { Credit } from './Commons'
+import { Cover } from './Cover'
 import { Explore, grade, nameOf } from './Explore'
 import { Halves } from './Halves'
 import { HairPicker } from './HairPicker'
+import { KeepBar, type Keep } from './KeepBar'
 import { PillarRows, level } from './PillarRows'
 import { Radar } from './Radar'
 import { Viewer, type Shown } from './Viewer'
@@ -18,7 +20,6 @@ type Props = {
   rating: Rating
   measured: Measured[]
   extras: Extras
-  report: Report
   photos: Record<View, Shown>
   asymmetry: number
   skin?: SkinStats
@@ -30,14 +31,12 @@ type Props = {
   onFix: (view: View, point: string) => void
   /** The name of a saved report that was opened again. */
   opened?: string
-  /** Saved in the account already, also from before a refresh. */
-  stored: boolean
-  onStored: () => void
+  keep: Keep
   /** Who took the photos, when they came from Wikimedia Commons. */
   credits: Partial<Record<View, Credit>>
   account: Account
   onPass: () => void
-  onResults: () => void
+  onProfile: (tab?: string) => void
   onCelebrities: () => void
 }
 
@@ -52,14 +51,10 @@ const CHANGE: Record<Pillar, string> = {
   dimorphism: 'Brows, hair and a beard change how masculine or feminine a face reads, and so does a stronger neck. The bone under them stays the same.',
 }
 
-export function Result({ rating, measured, extras, report, photos, asymmetry, skin, hair, onHair, reference, onReference, onFix, opened, stored, onStored, credits, account, onPass, onResults, onCelebrities }: Props) {
+export function Result({ rating, measured, extras, photos, asymmetry, skin, hair, onHair, reference, onReference, onFix, opened, keep, credits, account, onPass, onProfile, onCelebrities }: Props) {
   const [pillar, setPillar] = useState<Pillar>('harmony')
   const [group, setGroup] = useState<Group | 'all'>('all')
   const [start, setStart] = useState<string | undefined>()
-  const [label, setLabel] = useState('')
-  const [withPhotos, setWithPhotos] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const saved = saving ? 'busy' : stored ? 'yes' : 'no'
   const [face, setFace] = useState<'photo' | 'eyes' | 'none'>('photo')
   const [message, setMessage] = useState('')
 
@@ -86,10 +81,6 @@ export function Result({ rating, measured, extras, report, photos, asymmetry, sk
     setMessage('')
     try { await work() } catch (error) { if ((error as Error).name !== 'AbortError') setMessage((error as Error).message || 'That did not work. Try again.') }
   }
-  const save = () => attempt(async () => {
-    setSaving(true)
-    try { await saveScan(rating, measured, extras, reference, label, withPhotos ? report : undefined); onStored() } finally { setSaving(false) }
-  })
 
   const makeCard = () => {
     const { points, crop, url } = photos.front
@@ -131,6 +122,8 @@ export function Result({ rating, measured, extras, report, photos, asymmetry, sk
           <p className="key">The line on each bar is the average. A weak pillar pulls the overall score down more than a strong one lifts it.</p>
         </div>
       </section>
+
+      <KeepBar keep={keep} account={account} onProfile={onProfile} />
 
       {waiting.length > 0 && (
         <div className="waiting">
@@ -228,29 +221,6 @@ export function Result({ rating, measured, extras, report, photos, asymmetry, sk
       </section>
 
       <section className="save">
-        {!opened && (account.ready || account.user) && (
-          <div className="keep">
-            <h2>Save this report</h2>
-            {account.canSave ? (
-              <>
-                <div className="choices" role="radiogroup" aria-label="What to save">
-                  <label><input type="radio" name="keep" checked={withPhotos} disabled={saved !== 'no'} onChange={() => setWithPhotos(true)} /><span><b>Full report with both photos</b>Open it again any time. The photos are uploaded to a private place in your account and stay there until you delete them.</span></label>
-                  <label><input type="radio" name="keep" checked={!withPhotos} disabled={saved !== 'no'} onChange={() => setWithPhotos(false)} /><span><b>Numbers only</b>For following your progress. No photo leaves your device.</span></label>
-                </div>
-                <div className="row">
-                  <label className="pick">Name <input type="text" maxLength={60} value={label} placeholder="Before haircut" onChange={(event) => setLabel(event.target.value)} /></label>
-                  <button type="button" className="primary" disabled={saved !== 'no'} onClick={save}>{saved === 'yes' ? 'Saved to my reports' : saved === 'busy' ? 'Saving' : 'Save to my reports'}</button>
-                  {saved === 'yes' && <button type="button" className="secondary" onClick={onResults}>See my reports</button>}
-                </div>
-              </>
-            ) : paymentsOn ? <p>With the full report you can also save it and compare over time.</p> : (
-              <div className="row">
-                <button type="button" className="primary" onClick={() => attempt(account.signIn)}>Sign in with Google to save</button>
-                <p className="small">Free. You choose if the photos are saved too.</p>
-              </div>
-            )}
-          </div>
-        )}
         <div>
           <h2>Download or share</h2>
           <fieldset className="segment">
@@ -267,13 +237,20 @@ export function Result({ rating, measured, extras, report, photos, asymmetry, sk
         {message && <p className="notice" role="alert">{message}</p>}
       </section>
 
-      {account.owner && <AddCelebrity credits={credits} onAdd={async (text) => { await addCelebrity(text, measured, extras, reference, { front: photos.front, side: photos.side }); onCelebrities() }} />}
+      {account.owner && <AddCelebrity
+        credits={credits}
+        onAdd={async (text) => { await addCelebrity(text, measured, extras, reference, { front: photos.front, side: photos.side }); onCelebrities() }}
+        onAddWithCover={async (text, blob, credit) => { await addWithCover(text, measured, extras, reference, { blob, credit }); onCelebrities() }}
+      />}
     </div>
   )
 }
 
-/** Only the owner of the site sees this. */
-function AddCelebrity({ credits, onAdd }: { credits: Partial<Record<View, Credit>>; onAdd: (text: CelebrityText) => Promise<void> }) {
+type AddProps = { credits: Partial<Record<View, Credit>>; onAdd: (text: CelebrityText) => Promise<void>; onAddWithCover: (text: CelebrityText, picture: Blob, credit: Credit) => Promise<void> }
+
+/** Only the owner of the site sees this. The page gets a free photo from the library, or the two measured photos with their source. */
+function AddCelebrity({ credits, onAdd, onAddWithCover }: AddProps) {
+  const [from, setFrom] = useState<'library' | 'own'>(credits.front && credits.side ? 'own' : 'library')
   const [text, setText] = useState<CelebrityText>({ name: '', known_for: '', front_credit: credits.front?.text ?? '', side_credit: credits.side?.text ?? '', source: [...new Set([credits.front?.page, credits.side?.page].filter(Boolean))].join(' ') })
   const [allowed, setAllowed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -281,26 +258,46 @@ function AddCelebrity({ credits, onAdd }: { credits: Partial<Record<View, Credit
   const field = (id: keyof CelebrityText, label: string, placeholder: string, max: number, need = true) => (
     <label>{label}<input type="text" required={need} maxLength={max} placeholder={placeholder} value={text[id]} onChange={(event) => setText({ ...text, [id]: event.target.value })} /></label>
   )
+  const who = <div className="fields">{field('name', 'Name', 'Full name', 80)}{field('known_for', 'Known for', 'Actor, singer, athlete', 160, false)}</div>
+  const agree = (words: string) => <label className="tick-row"><input type="checkbox" checked={allowed} onChange={(event) => setAllowed(event.target.checked)} />{words}</label>
+  const publish = async () => {
+    setBusy(true)
+    setProblem('')
+    try { await onAdd(text) } catch (error) { setProblem((error as Error).message) }
+    setBusy(false)
+  }
   return (
-    <form className="add-star" onSubmit={async (event) => {
-      event.preventDefault()
-      setBusy(true)
-      setProblem('')
-      try { await onAdd(text) } catch (error) { setProblem((error as Error).message) }
-      setBusy(false)
-    }}>
+    <section className="add-star">
       <h2>Add this face to Celebs</h2>
-      <p>Only you see this, because you run the site. Both photos and the scores become public.</p>
-      <div className="fields">
-        {field('name', 'Name', 'Full name', 80)}
-        {field('known_for', 'Known for', 'Actor, singer, athlete', 160, false)}
-        {field('front_credit', 'Front photo by, and its license', 'Jane Doe, CC BY 4.0', 200)}
-        {field('side_credit', 'Side photo by, and its license', 'John Roe, CC BY-SA 4.0', 200)}
-        {field('source', 'Link to where the photos are from', 'https://commons.wikimedia.org/...', 400, false)}
+      <p>Only you see this, because you run the site. The name, the scores and the photo you choose here become public.</p>
+      <div className="options" role="radiogroup" aria-label="Photo on the page">
+        <label><input type="radio" name="star-photo" checked={from === 'library'} onChange={() => setFrom('library')} /><span><b>Pick a photo from the free library</b>The credit is filled in for you. The photos you measured stay private.</span></label>
+        <label><input type="radio" name="star-photo" checked={from === 'own'} onChange={() => setFrom('own')} /><span><b>Show my two photos and write the source</b>For photos you took or have a license for.</span></label>
       </div>
-      <label className="tick-row"><input type="checkbox" checked={allowed} onChange={(event) => setAllowed(event.target.checked)} />This is a public figure who is 18 or older, and the license lets me publish both photos.</label>
-      <button type="submit" className="primary" disabled={!allowed || busy}>{busy ? 'Adding' : 'Publish'}</button>
-      {problem && <p className="notice" role="alert">{problem}</p>}
-    </form>
+      {from === 'library' ? (
+        <>
+          {who}
+          <Cover
+            name={text.name} title={text.name.trim() || 'Fill in the name above'} action="Publish" blocked={!allowed || !text.name.trim()}
+            extra={agree('This is a public figure who is 18 or older.')} onSave={(picture, credit) => onAddWithCover(text, picture, credit)}
+          >
+            <h3>Find a photo</h3>
+            <p>This searches Wikimedia Commons for photos you may publish. Streamers and newer names often have none there. Then use your own photos with their source.</p>
+          </Cover>
+        </>
+      ) : (
+        <form onSubmit={(event) => { event.preventDefault(); void publish() }}>
+          {who}
+          <div className="fields">
+            {field('front_credit', 'Front photo by, and its license', 'Jane Doe, CC BY 4.0', 200)}
+            {field('side_credit', 'Side photo by, and its license', 'John Roe, CC BY-SA 4.0', 200)}
+            {field('source', 'Link to where the photos are from', 'https://', 400, false)}
+          </div>
+          {agree('This is a public figure who is 18 or older, and I may publish both photos.')}
+          <button type="submit" className="primary" disabled={!allowed || busy}>{busy ? 'Adding' : 'Publish'}</button>
+          {problem && <p className="notice" role="alert">{problem}</p>}
+        </form>
+      )}
+    </section>
   )
 }

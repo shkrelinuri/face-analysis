@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { deleteCelebrity, type Celebrity } from '../account/account'
+import { changeCover, deleteCelebrity, type Celebrity } from '../account/account'
 import { Cover } from '../components/Cover'
 import { PillarRows } from '../components/PillarRows'
 import { GROUPS, type Reference } from '../face/measure'
@@ -56,6 +56,22 @@ export function Celebrities({ list, id, owner, onOpen, onStart, onChanged }: Pro
   )
 }
 
+/** Puts a free photo on a celebrity's page. The measurements and the scores stay the same. */
+function ChangeCover({ star, onDone, onCancel }: { star: Celebrity; onDone: () => void; onCancel: () => void }) {
+  const free = Boolean(star.photo.front) && [star.front_credit, star.side_credit].every((credit) => credit.includes('Wikimedia Commons'))
+  const [remove, setRemove] = useState(!free)
+  return (
+    <Cover
+      name={star.name} title={`New cover for ${star.name}`} action="Save the cover" onCancel={onCancel}
+      onSave={async (picture, credit) => { await changeCover(star.id, picture, credit, Boolean(star.photo.front) && !remove); onDone() }}
+      extra={star.photo.front && <label className="keep"><input type="checkbox" checked={remove} onChange={(event) => setRemove(event.target.checked)} /><span>Also delete the front and side photos I measured from the site. Do this when they are not free to publish. The scores stay, but the photos can&apos;t be brought back.</span></label>}
+    >
+      <h2>Change the cover photo</h2>
+      <p>Only you see this. It searches Wikimedia Commons for photos you may publish, and fills in the credit. The report and the scores stay the same.</p>
+    </Cover>
+  )
+}
+
 function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; owner: boolean; onBack: () => void; onStart: () => void; onChanged: () => void }) {
   const [asking, setAsking] = useState(false)
   const [problem, setProblem] = useState('')
@@ -83,7 +99,7 @@ function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; ow
       <div className="row"><button type="button" className="primary big" onClick={onStart}>Measure my face</button>{links.map(([label, link]) => <a key={label} href={link} rel="noopener">{label}</a>)}</div>
       <p className="small">{photo.front ? `Measured from ${photo.own ? 'the front and side photos' : 'these two photos'}.` : 'Measured from a front and a side photo that are not shown here. The picture above is only the cover.'} An estimate of proportions, not an opinion about the person, who has not endorsed this site.</p>
       {owner && (changing
-        ? <Cover star={star} onDone={() => { setChanging(false); onChanged() }} onCancel={() => setChanging(false)} />
+        ? <ChangeCover star={star} onDone={() => { setChanging(false); onChanged() }} onCancel={() => setChanging(false)} />
         : <button type="button" className="secondary" onClick={() => setChanging(true)}>Change the cover photo</button>)}
       {owner && (asking
         ? <div className="ask"><p>Remove {star.name}?</p><button type="button" className="remove" onClick={async () => { try { await deleteCelebrity(star.id); onChanged(); onBack() } catch (error) { setProblem((error as Error).message) } }}>Remove</button><button type="button" className="secondary" onClick={() => setAsking(false)}>Keep</button></div>
