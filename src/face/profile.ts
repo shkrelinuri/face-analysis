@@ -246,6 +246,9 @@ function join(outline: Reading | null, seen: Points): Points {
   }
   const average: Points = { crown: from(1.24, 0.12), occiput: from(0.42, 0.84), nape: from(-0.5, 0.58) }
   const traced = outline ? skull(outline, points) : {}
+  // Long loose hair hides where the head ends and the neck begins. Then the outline is only hair.
+  const bulge = traced.nape && behind(traced.occiput) - behind(traced.nape) > 0.1 && above(traced.occiput) - above(traced.nape) > 0.35
+  if (!bulge) { delete traced.occiput; delete traced.nape }
   for (const id of SKULL) points[id] = [traced[id], seen[id], average[id]].find((point) => point && fits[id](point)) ?? average[id]
   if (points.crown === traced.crown) return { ...points, foreheadTop: traced.foreheadTop }
   const rise = above(points.crown) - above(points.glabella)

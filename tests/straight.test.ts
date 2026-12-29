@@ -7,7 +7,7 @@ import { straightener, type Deep } from '../src/face/straight.ts'
 import { cameraDistance, readLens } from '../src/photo/lens.ts'
 
 const [WIDTH, HEIGHT] = [900, 1125]
-const face = JSON.parse(readFileSync(new URL('../public/samples/front-points.json', import.meta.url), 'utf8')).landmarks as Required<Deep>[]
+const face = JSON.parse(readFileSync(new URL('./fixtures/front-points.json', import.meta.url), 'utf8')).landmarks as Required<Deep>[]
 
 /** The same face, moved in space: leaning, turned, or seen from close by. */
 function moved({ pitch = 0, yaw = 0, distance = 0 }) {

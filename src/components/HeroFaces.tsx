@@ -1,25 +1,42 @@
-import type { Measured, Point, Points, View } from '../face/measure'
+import { useId } from 'react'
+import type { Measured, Point, Points, Reference, View } from '../face/measure'
 import type { Box } from '../photo/photo'
 import { Mark, type Shown } from './Viewer'
 
-const BOX: Box = [175, 88, 1215, 762]
-const [FRONT, SIDE] = ['./samples/front-cut.webp', './samples/side-cut.webp']
+export type Faces = Record<Reference, Record<View, Shown>>
 
-/** The sample from the front and the side on one drawing, scaled so brows and chin sit on the same lines. */
-export function HeroFaces({ sample, active }: { sample: Record<View, Shown>; active: Record<View, Measured | undefined> }) {
-  const [front, side] = [sample.front.points, sample.side.points]
-  const scale = (front.chin.y - front.glabella.y) / (side.menton.y - side.glabella.y)
-  const move = { x: 694 - side.noseTip.x * scale, y: front.glabella.y - side.glabella.y * scale }
-  const placed: Points = Object.fromEntries(Object.entries(side).map(([id, point]: [string, Point]) => [id, { x: point.x * scale + move.x, y: point.y * scale + move.y }]))
-  const levels = [front.glabella.y, front.noseBase.y, front.chin.y]
+/** Brow and chin of all four photos sit on these heights, so the lines run through both pictures. */
+const [BROW, CHIN] = [475, 1066]
+const TILES: Record<View, Box> = { front: [0, 97, 760, 1068], side: [784, 0, 1130, 1165] }
+const WHO: Reference[] = ['male', 'female']
+
+/** Puts a photo at the right size and place, and moves its points along. */
+function place({ points }: Shown, view: View) {
+  const scale = (CHIN - BROW) / ((view === 'front' ? points.chin : points.menton).y - points.glabella.y)
+  const [left, , width] = TILES[view]
+  const x = view === 'front' ? left + width / 2 - points.glabella.x * scale : left + 72 - points.noseTip.x * scale
+  const y = BROW - points.glabella.y * scale
+  const placed: Points = Object.fromEntries(Object.entries(points).map(([id, point]: [string, Point]) => [id, { x: point.x * scale + x, y: point.y * scale + y }]))
+  return { placed, transform: `translate(${x} ${y}) scale(${scale})` }
+}
+
+/** A man or a woman from the front and the side, with the measurements drawn on top. */
+export function HeroFaces({ faces, who, active }: { faces: Faces; who: Reference; active: Record<View, Measured | undefined> }) {
+  const id = useId()
   return (
-    <svg className="hero-drawing" viewBox={BOX.join(' ')} preserveAspectRatio="xMidYMax meet" role="img" aria-label="The same head from the front and the side, with measuring lines">
-      {levels.map((y) => <line key={y} className="level" x1="120" x2="2000" y1={y} y2={y} />)}
-      <image href={FRONT} width="900" height="960" />
-      <image href={SIDE} width="900" height="960" transform={`translate(${move.x} ${move.y}) scale(${scale})`} />
-      {levels.map((y) => <line key={y} className="level over" x1="120" x2="2000" y1={y} y2={y} />)}
-      {active.front && <Mark key={active.front.id} item={active.front} points={front} unit={1.7} />}
-      {active.side && <Mark key={active.side.id} item={active.side} points={placed} unit={1.7} />}
+    <svg className="hero-drawing" viewBox="0 0 1914 1165" role="img" aria-label={`The same ${who === 'male' ? 'man' : 'woman'} from the front and the side, with measuring lines`}>
+      {(['front', 'side'] as const).map((view) => {
+        const [x, y, width, height] = TILES[view]
+        const item = active[view]
+        return (
+          <g key={view} clipPath={`url(#${id + view})`}>
+            <clipPath id={id + view}><rect x={x} y={y} width={width} height={height} rx="34" /></clipPath>
+            {WHO.map((one) => { const photo = faces[one][view]; return <image key={one} className={one === who ? 'hero-photo picked' : 'hero-photo'} href={photo.url} width={photo.width} height={photo.height} transform={place(photo, view).transform} /> })}
+            {[BROW, place(faces[who][view], view).placed.noseBase.y, CHIN].map((level, index) => <line key={index} className="level" x1={x} x2={x + width} y1={level} y2={level} />)}
+            {item && <Mark key={who + item.id} item={item} points={place(faces[who][view], view).placed} unit={2.3} />}
+          </g>
+        )
+      })}
     </svg>
   )
 }

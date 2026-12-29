@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { DEFINITIONS, GROUPS, type Group, type Measured, type View } from '../face/measure'
+import { DEFINITIONS, GROUPS, type Group, type Measured, type Reference, type View } from '../face/measure'
 import { PILLARS, together, type Pillar } from '../face/pillars'
 import { FREE_GROUPS, PRICE, accountsOn, paymentsOn, type Celebrity } from '../account/account'
 import { HeroFaces } from './HeroFaces'
 import { Viewer, type Shown } from './Viewer'
 
-type Props = { sample: Record<View, Shown> | null; measured: Measured[]; stars: Celebrity[]; onStart: () => void; onMethod: () => void; onStars: (id?: string) => void }
+type Props = { samples: Record<Reference, Record<View, Shown> & { measured: Measured[] }> | null; stars: Celebrity[]; onStart: () => void; onMethod: () => void; onStars: (id?: string) => void }
 
 const SCORED = DEFINITIONS.filter((item) => item.norm).length
 const TOUR: Record<View, string[]> = { front: ['eyeSpacing', 'jawWidth', 'neckToFace', 'mouthWidth', 'middleThird'], side: ['jawAngle', 'skullHeight', 'nasofrontal', 'behindEar', 'convexity'] }
@@ -20,7 +20,8 @@ const COVERS: Record<Group, string> = {
 }
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export function Landing({ sample, measured, stars, onStart, onMethod, onStars }: Props) {
+export function Landing({ samples, stars, onStart, onMethod, onStars }: Props) {
+  const [who, setWho] = useState<Reference>('male')
   const [step, setStep] = useState(0)
   const [group, setGroup] = useState<Group>('head')
   const [pick, setPick] = useState<string | null>(null)
@@ -29,8 +30,13 @@ export function Landing({ sample, measured, stars, onStart, onMethod, onStars }:
     const timer = window.setInterval(() => setStep((value) => value + 1), 2800)
     return () => window.clearInterval(timer)
   }, [])
-  const find = (id: string) => measured.find((item) => item.id === id)
-  const tour = (view: View) => find(TOUR[view][step % TOUR[view].length])
+  const sample = samples?.[who]
+  const measured = sample?.measured ?? []
+  const tour = (view: View) => {
+    // Some skull values have no average for women.
+    const stops = TOUR[view].flatMap((id) => measured.find((item) => item.id === id && item.average) ?? [])
+    return stops[step % stops.length]
+  }
   const inGroup = measured.filter((item) => item.group === group)
   const shown = inGroup.find((item) => item.id === pick) ?? inGroup[0]
   const best = [...stars].sort((a, b) => b.rating.overall - a.rating.overall).slice(0, 4)
@@ -48,8 +54,9 @@ export function Landing({ sample, measured, stars, onStart, onMethod, onStars }:
           <p className="promise">No account needed. Without one, your photos never leave your device.</p>
         </div>
         <div className="hero-faces">
+          <div className="segment who" role="group" aria-label="Example face">{([['male', 'Man'], ['female', 'Woman']] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={who === value} onClick={() => setWho(value)}>{label}</button>)}</div>
           <div className="hero-notes">{(['front', 'side'] as const).map((view) => { const item = tour(view); return <p key={view}>{item && <><b>{item.label} {item.text}</b><span>average {item.average}</span></>}</p> })}</div>
-          {sample && <HeroFaces sample={sample} active={{ front: tour('front'), side: tour('side') }} />}
+          {samples && <HeroFaces faces={samples} who={who} active={{ front: tour('front'), side: tour('side') }} />}
         </div>
       </section>
 

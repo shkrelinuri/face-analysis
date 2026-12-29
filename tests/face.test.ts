@@ -9,7 +9,7 @@ import { FOUND, SIZE, back, findIn, forth, readNetwork, upright } from '../src/f
 import { readSkin, skinScore } from '../src/face/skin.ts'
 import { APART, PILLARS, impacts, rate, rateSaved, scale, skinScale, symmetryScale, together, type Scored } from '../src/face/pillars.ts'
 
-const load = (name: string) => JSON.parse(readFileSync(new URL(`../public/samples/${name}`, import.meta.url), 'utf8'))
+const load = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))
 /** A drawn head that looks to the right. The outline tests build a whole head around it. */
 const side: Points = JSON.parse(readFileSync(new URL('./side-points.json', import.meta.url), 'utf8'))
 const mesh = load('front-points.json').landmarks

@@ -25,7 +25,8 @@ import { forget, keep, recall, tidy, type KeptPhoto } from './photo/keep'
 import { cameraDistance, readLens } from './photo/lens'
 import { cropTo, openPhoto, type Box, type Photo } from './photo/photo'
 
-const SAMPLE = { front: './samples/front.jpg', side: './samples/side.jpg', frontPoints: './samples/front-points.json', sidePoints: './samples/side-points.json', width: 900, height: 1125 }
+/** The two example people. They are AI-generated, from the free library Lummi. */
+const SAMPLES: Record<Reference, string> = { male: './samples/man', female: './samples/woman' }
 // The written feedback needs its own server, so it only appears when that is set up.
 const WrittenReport = import.meta.env.VITE_API_URL ? lazy(() => import('./report/WrittenReport')) : null
 
@@ -87,18 +88,22 @@ function warnings({ result, distance }: Front) {
   ].filter((text): text is string => Boolean(text))
 }
 
-async function loadSample() {
-  const [detection, sidePoints] = await Promise.all([readJson<Detection>(SAMPLE.frontPoints), readJson<Points>(SAMPLE.sidePoints)])
-  const size = { width: SAMPLE.width, height: SAMPLE.height }
-  const points = frontPoints(detection.landmarks, size.width, size.height, detection.extras)
+type SampleFile = Pick<Detection, 'landmarks' | 'extras'> & { width: number; height: number }
+async function loadSample(reference: Reference) {
+  const folder = SAMPLES[reference]
+  const [front, side] = await Promise.all([readJson<SampleFile>(`${folder}/front.json`), readJson<{ width: number; height: number; points: Points }>(`${folder}/side.json`)])
+  const points = frontPoints(front.landmarks, front.width, front.height, front.extras)
   return {
-    detection,
-    front: { url: SAMPLE.front, ...size, points, crop: cropFront(points, size) },
-    side: { url: SAMPLE.side, ...size, points: sidePoints, crop: cropSide(sidePoints, size) },
-    measured: [...measure('front', straightener(detection.landmarks, size.width, size.height)?.apply(points) ?? points, 'male'), ...measure('side', sidePoints, 'male')],
+    front: { url: `${folder}/front.webp`, width: front.width, height: front.height, points, crop: cropFront(points, front) },
+    side: { url: `${folder}/side.webp`, width: side.width, height: side.height, points: side.points, crop: cropSide(side.points, side) },
+    measured: [...measure('front', straightener(front.landmarks, front.width, front.height)?.apply(points) ?? points, reference), ...measure('side', side.points, reference)],
   }
 }
-type Sample = Awaited<ReturnType<typeof loadSample>>
+async function loadSamples() {
+  const [male, female] = await Promise.all([loadSample('male'), loadSample('female')])
+  return { male, female }
+}
+type Samples = Awaited<ReturnType<typeof loadSamples>>
 
 /** Sign-in and payment open in their own tab, which has nothing to do after it comes back. */
 const returned = ['signin', 'paid'].find((mark) => new URLSearchParams(window.location.search).has(mark))
@@ -119,7 +124,7 @@ export default function App() {
   const [side, setSide] = useState<SidePhoto | null>(null)
   /** Undefined means: use what the photos show. */
   const [hair, setHair] = useState<number | null | undefined>(undefined)
-  const [demo, setDemo] = useState<Sample | null>(null)
+  const [demo, setDemo] = useState<Samples | null>(null)
   const [busy, setBusy] = useState<View | 'report' | null>(null)
   const [notice, setNotice] = useState('')
   const [camera, setCamera] = useState<View | null>(null)
@@ -149,7 +154,7 @@ export default function App() {
     device.addEventListener('change', follow)
     return () => device.removeEventListener('change', follow)
   }, [])
-  useEffect(() => { void loadSample().then(setDemo) }, [])
+  useEffect(() => { loadSamples().then(setDemo).catch(() => {}) }, [])
   const findStars = useCallback(() => { loadCelebrities().then(setStars).catch(() => {}) }, [])
   useEffect(findStars, [findStars])
   useEffect(() => {
@@ -419,7 +424,7 @@ export default function App() {
         seen={photo.seen}
         focus={focus}
         onSeen={(ids) => update(view, (value) => ({ ...value, seen: [...value.seen, ...ids] }))}
-        sample={{ url: SAMPLE[view], width: SAMPLE.width, height: SAMPLE.height, points: demo?.[view].points ?? null }}
+        sample={demo?.[reference][view]}
         warnings={view === 'front' ? (front ? warnings(front) : []) : side?.turned ? ['The head is not fully sideways, so the side values will be off. A photo at exactly 90 degrees works best.'] : []}
         next={view === 'front' ? 'Next, the side points' : 'Show my report'}
         onChange={(id, point: Point) => update(view, (value) => ({ ...value, points: { ...value.points, [id]: point } }))}
@@ -463,7 +468,7 @@ export default function App() {
       </div></header>
 
       <main>
-        {step === 'home' && <Landing sample={demo} measured={demo?.measured ?? []} stars={stars} onStart={start} onMethod={() => go('method')} onStars={(id) => go('stars', id)} />}
+        {step === 'home' && <Landing samples={demo} stars={stars} onStart={start} onMethod={() => go('method')} onStars={(id) => go('stars', id)} />}
         {step === 'method' && <Method onStart={start} />}
         {step === 'stars' && <Celebrities list={stars} id={star} owner={account.owner} onOpen={(id) => go('stars', id)} onStart={start} onChanged={findStars} onCheck={check} />}
         {step === 'stars' && notice && <p className="page notice" role="alert">{notice}</p>}

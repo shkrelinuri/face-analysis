@@ -13,7 +13,7 @@ type Props = {
   onSeen: (ids: string[]) => void
   /** The point to start with, when a report asked to check it. */
   focus?: string
-  sample: { url: string; points: Points | null; width: number; height: number }
+  sample?: { url: string; points: Points; width: number; height: number }
   warnings: string[]
   next: string
   onChange: (id: string, point: Point) => void
@@ -46,7 +46,7 @@ export function PointStep({ view, photo, info, hidden, seen, onSeen, focus, samp
   const item = info[place]
   const missing = info.some(({ id }) => !photo.points[id])
   const own = selected ? photo.points[selected] : undefined
-  const example = selected ? sample.points?.[selected] : undefined
+  const example = selected ? sample?.points[selected] : undefined
   const checked = info.length - left.length
 
   const confirm = () => {
@@ -85,7 +85,7 @@ export function PointStep({ view, photo, info, hidden, seen, onSeen, focus, samp
           {item && (
             <div className="closeups">
               {own && <Close label="Yours" name={`${item.label} on your photo`} photo={photo} point={own} size={photo.crop[2] * 0.26} />}
-              {example && <Close label="Example" name={`Where the ${item.label.toLowerCase()} goes`} photo={sample} point={example} size={sample.width * 0.26} />}
+              {example && sample && <Close label="Example" name={`Where the ${item.label.toLowerCase()} goes`} photo={sample} point={example} size={sample.width * 0.26} />}
             </div>
           )}
           <div>
