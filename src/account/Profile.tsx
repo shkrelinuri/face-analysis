@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
+import { combined, rateBody } from '../face/body'
 import { DEFINITIONS, GROUPS } from '../face/measure'
 import { PILLARS } from '../face/pillars'
 import { PillarRows } from '../components/PillarRows'
 import { saveFile } from '../photo/photo'
 import { DeleteAccount } from './DeleteAccount'
-import { Compare, Timeline } from './Progress'
+import { Compare, ofScan, ofStar } from './Compare'
+import { Timeline } from './Progress'
 import { ReportPhoto } from './ReportPhoto'
-import { deleteScan, loadScans, renameScan, type Account, type Scan, type Settings } from './account'
+import { deleteScan, loadScans, renameScan, type Account, type Celebrity, type Scan, type Settings } from './account'
 import { amount, day, nameOf, signed } from './words'
 
 export type Theme = 'light' | 'dark' | 'system'
@@ -14,18 +16,18 @@ const TABS = [['', 'Overview'], ['reports', 'Reports'], ['progress', 'Progress']
 
 function saveAll(scans: Scan[]) {
   const rows = [
-    ['Name', 'Date', 'Compared with', 'Overall', ...PILLARS.map(({ label }) => label), 'Front harmony', 'Side harmony', ...GROUPS.map(({ label }) => `${label}, match %`), ...DEFINITIONS.map((item) => item.label)],
-    ...scans.map(({ label, created_at, reference, rating, readings }) => [label, day(created_at), reference === 'male' ? 'men' : 'women', rating.overall, ...PILLARS.map(({ id }) => rating.pillars[id] ?? ''), rating.views.front ?? '', rating.views.side ?? '', ...GROUPS.map(({ id }) => rating.groups[id] ?? ''), ...DEFINITIONS.map(({ id, unit }) => (readings[id] === undefined ? '' : amount(readings[id], unit)))]),
+    ['Name', 'Date', 'Compared with', 'Overall', ...PILLARS.map(({ label }) => label), 'Front harmony', 'Side harmony', 'Height, cm', 'Weight, kg', 'Body fat, %', ...GROUPS.map(({ label }) => `${label}, match %`), ...DEFINITIONS.map((item) => item.label)],
+    ...scans.map(({ label, created_at, reference, rating, readings, body }) => [label, day(created_at), reference === 'male' ? 'men' : 'women', rating.overall, ...PILLARS.map(({ id }) => rating.pillars[id] ?? ''), rating.views.front ?? '', rating.views.side ?? '', body.height ?? '', body.weight ?? '', body.fat ?? '', ...GROUPS.map(({ id }) => rating.groups[id] ?? ''), ...DEFINITIONS.map(({ id, unit }) => (readings[id] === undefined ? '' : amount(readings[id], unit)))]),
   ]
   // A name that starts like a formula would run in Excel.
   const cell = (value: string | number) => `"${String(value).replace(/^(?=[=+@\t]|-\D)/, "'").replace(/"/g, '""')}"`
   saveFile(new Blob(['\ufeff', rows.map((row) => row.map(cell).join(',')).join('\n')], { type: 'text/csv' }), 'facescore-reports.csv')
 }
 
-type Props = { account: Account; tab?: string; busy: boolean; theme: Theme; onTheme: (theme: Theme) => void; onTab: (tab: string) => void; onOpen: (scan: Scan) => void; onNew: () => void; onGone: (scan: string) => void; onDeleted: () => void }
+type Props = { account: Account; stars: Celebrity[]; tab?: string; busy: boolean; theme: Theme; onTheme: (theme: Theme) => void; onTab: (tab: string) => void; onOpen: (scan: Scan) => void; onNew: () => void; onGone: (scan: string) => void; onDeleted: () => void }
 
 /** Everything that belongs to one person: their latest score, all saved reports, progress and settings. */
-export function Profile({ account, tab = '', busy, theme, onTheme, onTab, onOpen, onNew, onGone, onDeleted }: Props) {
+export function Profile({ account, stars, tab = '', busy, theme, onTheme, onTab, onOpen, onNew, onGone, onDeleted }: Props) {
   const [scans, setScans] = useState<Scan[] | null>(null)
   const [problem, setProblem] = useState('')
   const [leaving, setLeaving] = useState(false)
@@ -72,9 +74,15 @@ export function Profile({ account, tab = '', busy, theme, onTheme, onTab, onOpen
       {shown === 'reports' && Boolean(scans?.length) && (
         <ul className="report-list">{scans!.map((scan, index) => <Row key={scan.id} scan={scan} before={scans!.slice(index + 1).find((other) => other.reference === scan.reference)} busy={busy} onOpen={onOpen} onRename={rename} onRemove={remove} />)}</ul>
       )}
-      {shown === 'progress' && Boolean(scans?.length) && (scans!.length > 1
-        ? <><div className="card"><h2>Overall score over time</h2><Timeline scans={scans!} /></div><Compare scans={scans!} /><p className="small">Small changes between photos are normal. Distance, light and head position move a score by a few tenths.</p></>
-        : <div className="empty"><h2>One more report to go</h2><p>Progress needs two reports. Take the next photos from the same distance and in the same light, so the change you see is real.</p></div>)}
+      {shown === 'progress' && Boolean(scans?.length) && (
+        <>
+          {scans!.length > 1
+            ? <div className="card"><h2>Overall score over time</h2><Timeline scans={scans!} /></div>
+            : <div className="empty"><h2>One more report to go</h2><p>Progress needs two reports. Take the next photos from the same distance and in the same light, so the change you see is real.</p></div>}
+          {scans!.length + stars.length > 1 && <Compare title={stars.length ? 'Compare reports and celebs' : 'Compare two reports'} items={[...scans!.map(ofScan), ...stars.map(ofStar)]} />}
+          <p className="small">Small changes between photos are normal. Distance, light and head position move a score by a few tenths.</p>
+        </>
+      )}
       {shown === 'settings' && (settings
         ? <SettingsPanel account={account} settings={settings} scans={scans ?? []} theme={theme} onTheme={onTheme} onChange={set} onDownload={() => saveAll(scans ?? [])} onLeave={() => setLeaving(true)} />
         : <p className="empty">Loading your settings</p>)}
@@ -92,8 +100,8 @@ function Overview({ scans, busy, onOpen, onTab }: { scans: Scan[]; busy: boolean
   const facts: [string, string, string][] = [
     ['Best score', best.rating.overall.toFixed(1), nameOf(best)],
     ['Since the first', alike.length > 1 ? signed(latest.rating.overall - first.rating.overall) : 'n/a', alike.length > 1 ? day(first.created_at) : 'Needs two reports'],
-    ['Front harmony', latest.rating.views.front?.toFixed(1) ?? 'n/a', 'Latest report'],
-    ['Side harmony', latest.rating.views.side?.toFixed(1) ?? 'n/a', 'Latest report'],
+    ['Harmony, front and side', `${latest.rating.views.front?.toFixed(1) ?? 'n/a'} / ${latest.rating.views.side?.toFixed(1) ?? 'n/a'}`, 'Latest report'],
+    ['With height and build', combined(latest.rating.overall, rateBody(latest.body, latest.reference), latest.reference)?.toFixed(1) ?? 'n/a', latest.body.height ? 'Latest report' : 'Add them in a report'],
   ]
   return (
     <>

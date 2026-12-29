@@ -3,8 +3,8 @@ import type { Point } from './measure.ts'
 // Forehead and upper cheeks: the areas least covered by hair, beard and shadow.
 export const SKIN_AREAS = [
   [109, 10, 338, 337, 9, 108],
-  [117, 118, 101, 36, 205, 187, 123],
-  [346, 347, 330, 266, 425, 411, 352],
+  [117, 118, 101, 36, 205, 50, 123],
+  [346, 347, 330, 266, 425, 280, 352],
 ]
 
 /** Just below the eyes, to compare with the cheeks. */
@@ -13,7 +13,7 @@ export const UNDER_EYES = [[111, 117, 118, 119, 120, 121, 232, 231, 230, 229, 22
 export type SkinPatch = { rgb: Uint8ClampedArray; mask: Uint8Array; width: number; height: number }
 
 export type SkinStats = {
-  /** Share of the skin with any mark. This is the one that is scored. */
+  /** Share of the skin with a spot. This is the one that is scored. */
   marks: number
   dark: number
   red: number
@@ -74,15 +74,23 @@ export function readSkin({ rgb, mask, width, height }: SkinPatch): SkinStats {
     const wide = smooth(channel, skin, width, height, around)
     return local.map((value, index) => value - wide[index])
   })
+  // Rough or noisy photos have more specks, so a spot has to stand out from the ordinary ups and downs of this skin.
+  const limits = spots.map((channel, index) => { const low = [0.07, 0.045][index]; return Math.min(low * 1.8, Math.max(low, 3 * spread(channel, skin))) })
+  const found = new Uint8Array(width * height)
+  for (let index = 0; index < found.length; index += 1) if (skin[index]) found[index] = (spots[0][index] > limits[0] ? 1 : 0) | (spots[1][index] > limits[1] ? 2 : 0)
   const count = { dark: 0, red: 0, any: [0, 0, 0] }
-  for (let index = 0; index < mask.length; index += 1) {
-    if (!skin[index]) continue
-    const [isDark, isRed] = [spots[0][index] > 0.09, spots[1][index] > 0.05]
-    if (isDark) count.dark += 1
-    if (isRed) count.red += 1
-    if (isDark || isRed) count.any[mask[index]] += 1
+  for (const pixels_ of patches(found, width, height)) {
+    const spot = roundSpot(pixels_, skin, width, height)
+    // Hair, glasses, lines and the shadow at the side of the face are long or run out of the skin. They are neither spots nor clear skin.
+    if (spot === 'other') { for (const index of pixels_) pixels[mask[index]] -= 1; continue }
+    if (spot === 'speck') continue
+    for (const index of pixels_) {
+      if (found[index] & 1) count.dark += 1
+      if (found[index] & 2) count.red += 1
+      count.any[mask[index]] += 1
+    }
   }
-  const share = (part: number, whole: number) => (whole ? part / whole : 0)
+  const share = (part: number, whole: number) => (whole > 0 ? part / whole : 0)
   const all = pixels[1] + pixels[2]
   return {
     marks: share(count.any[1] + count.any[2], all),
@@ -92,6 +100,50 @@ export function readSkin({ rgb, mask, width, height }: SkinPatch): SkinStats {
     cheeks: share(count.any[2], pixels[2]),
     underEyes: pixels[3] && pixels[2] ? 1 - Math.exp(light[3] / pixels[3] - light[2] / pixels[2]) : 0,
   }
+}
+
+/** The usual size of the ups and downs, which a few strong spots hardly change. */
+function spread(values: Float32Array, skin: Uint8Array) {
+  const sizes = [...values].filter((_, index) => skin[index]).map(Math.abs).sort((a, b) => a - b)
+  return sizes.length ? sizes[sizes.length >> 1] * 1.48 : 0
+}
+
+/** Groups of marked pixels that touch. */
+function patches(found: Uint8Array, width: number, height: number) {
+  const seen = new Uint8Array(found.length)
+  const groups: number[][] = []
+  for (let start = 0; start < found.length; start += 1) {
+    if (!found[start] || seen[start]) continue
+    const group = [start]
+    seen[start] = 1
+    for (let at = 0; at < group.length; at += 1) {
+      const [x, y] = [group[at] % width, Math.floor(group[at] / width)]
+      for (let down = Math.max(0, y - 1); down <= Math.min(height - 1, y + 1); down += 1) for (let right = Math.max(0, x - 1); right <= Math.min(width - 1, x + 1); right += 1) {
+        const next = down * width + right
+        if (found[next] && !seen[next]) { seen[next] = 1; group.push(next) }
+      }
+    }
+    groups.push(group)
+  }
+  return groups
+}
+
+/** Pimples and scars are small, about round, and have skin all around them. */
+function roundSpot(group: number[], skin: Uint8Array, width: number, height: number): 'spot' | 'speck' | 'other' {
+  const across = 2 * Math.sqrt(group.length / Math.PI)
+  if (across < width * 0.007) return 'speck'
+  let [mx, my, xx, yy, xy] = [0, 0, 0, 0, 0]
+  for (const index of group) { mx += index % width; my += Math.floor(index / width) }
+  mx /= group.length
+  my /= group.length
+  for (const index of group) {
+    const [x, y] = [index % width, Math.floor(index / width)]
+    if (x < 2 || y < 2 || x >= width - 2 || y >= height - 2 || !skin[index - 2] || !skin[index + 2] || !skin[index - 2 * width] || !skin[index + 2 * width]) return 'other'
+    xx += (x - mx) ** 2; yy += (y - my) ** 2; xy += (x - mx) * (y - my)
+  }
+  const [middle, apart] = [(xx + yy) / 2, Math.hypot((xx - yy) / 2, xy)]
+  const long = Math.sqrt((middle + apart + group.length / 12) / (middle - apart + group.length / 12))
+  return across > width * 0.085 || long > 2.6 ? 'other' : 'spot'
 }
 
 export const skinScore = (share: number) => Math.round(Math.max(0, Math.min(100, 100 - ((share - 0.01) / 0.14) * 100)))

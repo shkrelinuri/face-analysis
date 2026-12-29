@@ -353,6 +353,12 @@ function skinPatch(image: HTMLImageElement, landmarks: Point[]) {
   return { rgb, mask, width, height }
 }
 
+/** Reads the skin of a saved photo again, for reports from before the way it is read was changed. */
+export async function readSkinAgain(url: string, landmarks: Point[]) {
+  const patch = skinPatch(await openImage(url), landmarks)
+  return patch ? readSkin(patch) : undefined
+}
+
 export async function openImage(url: string) {
   const image = new Image()
   image.src = url

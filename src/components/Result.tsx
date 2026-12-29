@@ -1,19 +1,22 @@
 import { useState } from 'react'
 import { GROUPS, NORWOOD, SOURCES, type Group, type Measured, type Reference, type View } from '../face/measure'
 import { APART, PILLARS, impacts, pull, type Extras, type Pillar, type Rating } from '../face/pillars'
-import { FREE_GROUPS, PRICE, addCelebrity, addWithCover, type Account, type CelebrityText } from '../account/account'
+import { FREE_GROUPS, PRICE, accountsOn, addCelebrity, addWithCover, updateCelebrity, sendCelebrity, type Account, type Celebrity, type CelebrityText, type Report } from '../account/account'
+import { Compare, ofStar } from '../account/Compare'
+import type { Body } from '../face/body'
 import type { HairReading } from '../face/hair'
 import type { SkinStats } from '../face/skin'
 import { drawCard } from '../photo/card'
 import { saveFile } from '../photo/photo'
 import type { Credit } from './Commons'
-import { Cover } from './Cover'
 import { Explore, grade, nameOf } from './Explore'
+import { BodyBox } from './BodyBox'
 import { Halves } from './Halves'
 import { HairPicker } from './HairPicker'
 import { KeepBar, type Keep } from './KeepBar'
 import { PillarRows, level } from './PillarRows'
 import { Radar } from './Radar'
+import { AddCelebrity, SuggestCelebrity } from './StarForms'
 import { Viewer, type Shown } from './Viewer'
 
 type Props = {
@@ -32,12 +35,18 @@ type Props = {
   /** The name of a saved report that was opened again. */
   opened?: string
   keep: Keep
+  report: Report
+  body: Body
+  onBody: (body: Body) => void
+  stars: Celebrity[]
+  /** What a visitor filled in, when the owner checks their report. */
+  sent?: Pick<CelebrityText, 'name' | 'known_for'>
   /** Who took the photos, when they came from Wikimedia Commons. */
   credits: Partial<Record<View, Credit>>
   account: Account
   onPass: () => void
   onProfile: (tab?: string) => void
-  onCelebrities: () => void
+  onCelebrities: (id?: string) => void
 }
 
 const signed = (points: number) => `${points > 0 ? '+' : '\u2212'}${Math.abs(points).toFixed(2)}`
@@ -51,7 +60,7 @@ const CHANGE: Record<Pillar, string> = {
   dimorphism: 'Brows, hair and a beard change how masculine or feminine a face reads, and so does a stronger neck. The bone under them stays the same.',
 }
 
-export function Result({ rating, measured, extras, photos, asymmetry, skin, hair, onHair, reference, onReference, onFix, opened, keep, credits, account, onPass, onProfile, onCelebrities }: Props) {
+export function Result({ rating, measured, extras, photos, asymmetry, skin, hair, onHair, reference, onReference, onFix, opened, keep, report, body, onBody, stars, sent, credits, account, onPass, onProfile, onCelebrities }: Props) {
   const [pillar, setPillar] = useState<Pillar>('harmony')
   const [group, setGroup] = useState<Group | 'all'>('all')
   const [start, setStart] = useState<string | undefined>()
@@ -186,15 +195,15 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
                 <h3>Skin <b>{rating.features.skin?.toFixed(1) ?? 'n/a'}</b></h3>
                 {skin ? (
                   <dl>
-                    <div><dt>Skin with marks</dt><dd>{percent(skin.marks)}</dd></div>
+                    <div><dt>Skin with spots</dt><dd>{percent(skin.marks)}</dd></div>
                     <div><dt>Dark spots</dt><dd>{percent(skin.dark)}</dd></div>
                     <div><dt>Red spots</dt><dd>{percent(skin.red)}</dd></div>
-                    <div><dt>Marks on the forehead</dt><dd>{percent(skin.forehead)}</dd></div>
-                    <div><dt>Marks on the cheeks</dt><dd>{percent(skin.cheeks)}</dd></div>
+                    <div><dt>Spots on the forehead</dt><dd>{percent(skin.forehead)}</dd></div>
+                    <div><dt>Spots on the cheeks</dt><dd>{percent(skin.cheeks)}</dd></div>
                     <div><dt>Under the eyes</dt><dd>{Math.abs(skin.underEyes) < 0.03 ? 'Same as the cheeks' : `${Math.round(Math.abs(skin.underEyes) * 100)}% ${skin.underEyes > 0 ? 'darker' : 'lighter'}`}</dd></div>
                   </dl>
                 ) : <p>Not scored, because the face in the front photo is too small or too blurry.</p>}
-                <p className="small">Only Skin with marks is scored. Skin tone does not matter, but light, makeup and camera filters do. Many phones smooth the skin by themselves. This is not a medical check.</p>
+                <p className="small">Only small round spots on clear skin are scored. Hair, lines, glasses and shadows are left out, and skin tone does not matter. Light, makeup and camera filters do. Many phones smooth the skin by themselves. This is not a medical check.</p>
               </section>
               {reference === 'male' && (
                 <section>
@@ -220,6 +229,9 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
         )}
       </section>
 
+      <BodyBox key={opened ?? ''} face={rating.overall} body={body} reference={reference} onChange={onBody} />
+      {stars.length > 0 && <Compare title="Compare with a celeb" fixed={{ id: 'this', name: sent?.name ?? (keep.label || 'This report'), kind: 'report', reference, rating, readings: Object.fromEntries(measured.filter((item) => !item.unsure).map((item) => [item.id, item.value])), body }} items={stars.map(ofStar)} />}
+
       <section className="save">
         <div>
           <h2>Download or share</h2>
@@ -237,67 +249,16 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
         {message && <p className="notice" role="alert">{message}</p>}
       </section>
 
-      {account.owner && <AddCelebrity
-        credits={credits}
-        onAdd={async (text) => { await addCelebrity(text, measured, extras, reference, { front: photos.front, side: photos.side }); onCelebrities() }}
-        onAddWithCover={async (text, blob, credit) => { await addWithCover(text, measured, extras, reference, { blob, credit }); onCelebrities() }}
-      />}
+      {account.owner
+        ? <AddCelebrity
+            credits={credits}
+            stars={stars}
+            sent={sent}
+            onAdd={async (text) => { await addCelebrity(text, measured, extras, body, reference, { front: photos.front, side: photos.side }); onCelebrities() }}
+            onAddWithCover={async (text, blob, credit) => { await addWithCover(text, measured, extras, body, reference, { blob, credit }); onCelebrities() }}
+            onUpdate={async (id) => { await updateCelebrity(id, measured, extras, body, reference); onCelebrities(id) }}
+          />
+        : accountsOn && account.open && <SuggestCelebrity onSend={(text, cover, trap) => sendCelebrity(text, measured, extras, body, report, cover, trap)} />}
     </div>
-  )
-}
-
-type AddProps = { credits: Partial<Record<View, Credit>>; onAdd: (text: CelebrityText) => Promise<void>; onAddWithCover: (text: CelebrityText, picture: Blob, credit: Credit) => Promise<void> }
-
-/** Only the owner of the site sees this. The page gets a free photo from the library, or the two measured photos with their source. */
-function AddCelebrity({ credits, onAdd, onAddWithCover }: AddProps) {
-  const [from, setFrom] = useState<'library' | 'own'>(credits.front && credits.side ? 'own' : 'library')
-  const [text, setText] = useState<CelebrityText>({ name: '', known_for: '', front_credit: credits.front?.text ?? '', side_credit: credits.side?.text ?? '', source: [...new Set([credits.front?.page, credits.side?.page].filter(Boolean))].join(' ') })
-  const [allowed, setAllowed] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState('')
-  const field = (id: keyof CelebrityText, label: string, placeholder: string, max: number, need = true) => (
-    <label>{label}<input type="text" required={need} maxLength={max} placeholder={placeholder} value={text[id]} onChange={(event) => setText({ ...text, [id]: event.target.value })} /></label>
-  )
-  const who = <div className="fields">{field('name', 'Name', 'Full name', 80)}{field('known_for', 'Known for', 'Actor, singer, athlete', 160, false)}</div>
-  const agree = (words: string) => <label className="tick-row"><input type="checkbox" checked={allowed} onChange={(event) => setAllowed(event.target.checked)} />{words}</label>
-  const publish = async () => {
-    setBusy(true)
-    setProblem('')
-    try { await onAdd(text) } catch (error) { setProblem((error as Error).message) }
-    setBusy(false)
-  }
-  return (
-    <section className="add-star">
-      <h2>Add this face to Celebs</h2>
-      <p>Only you see this, because you run the site. The name, the scores and the photo you choose here become public.</p>
-      <div className="options" role="radiogroup" aria-label="Photo on the page">
-        <label><input type="radio" name="star-photo" checked={from === 'library'} onChange={() => setFrom('library')} /><span><b>Pick a photo from the free library</b>The credit is filled in for you. The photos you measured stay private.</span></label>
-        <label><input type="radio" name="star-photo" checked={from === 'own'} onChange={() => setFrom('own')} /><span><b>Show my two photos and write the source</b>For photos you took or have a license for.</span></label>
-      </div>
-      {from === 'library' ? (
-        <>
-          {who}
-          <Cover
-            name={text.name} title={text.name.trim() || 'Fill in the name above'} action="Publish" blocked={!allowed || !text.name.trim()}
-            extra={agree('This is a public figure who is 18 or older.')} onSave={(picture, credit) => onAddWithCover(text, picture, credit)}
-          >
-            <h3>Find a photo</h3>
-            <p>This searches Wikimedia Commons for photos you may publish. Streamers and newer names often have none there. Then use your own photos with their source.</p>
-          </Cover>
-        </>
-      ) : (
-        <form onSubmit={(event) => { event.preventDefault(); void publish() }}>
-          {who}
-          <div className="fields">
-            {field('front_credit', 'Front photo by, and its license', 'Jane Doe, CC BY 4.0', 200)}
-            {field('side_credit', 'Side photo by, and its license', 'John Roe, CC BY-SA 4.0', 200)}
-            {field('source', 'Link to where the photos are from', 'https://', 400, false)}
-          </div>
-          {agree('This is a public figure who is 18 or older, and I may publish both photos.')}
-          <button type="submit" className="primary" disabled={!allowed || busy}>{busy ? 'Adding' : 'Publish'}</button>
-          {problem && <p className="notice" role="alert">{problem}</p>}
-        </form>
-      )}
-    </section>
   )
 }

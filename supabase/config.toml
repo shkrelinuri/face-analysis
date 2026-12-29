@@ -1,4 +1,4 @@
-# The functions check the caller themselves: the user session, or the signature from Polar.
+# The functions check the caller themselves: the user session, the signature from Polar, or the limits for visitors.
 [functions.checkout]
 verify_jwt = false
 
@@ -6,4 +6,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.delete-account]
+verify_jwt = false
+
+[functions.send-celebrity]
 verify_jwt = false

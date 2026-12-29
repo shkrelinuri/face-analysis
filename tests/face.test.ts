@@ -123,7 +123,7 @@ test('5 is the average on every pillar', () => {
     const { angularity, dimorphism } = rate(person(0, reference), reference).pillars
     assert.deepEqual([angularity, dimorphism], [5, 5])
   }
-  assert.ok(Math.abs(skinScale(0.035) - 5) < 0.1)
+  assert.ok(skinScale(0) === 7.5 && skinScale(0.01) < 5.2 && skinScale(0.01) > 4.6 && skinScale(0.04) < 3.2)
   assert.equal(symmetryScale(0.9), 5)
 })
 
@@ -306,6 +306,28 @@ test('skin tone and soft shadows do not count as marks, spots do', () => {
     const many = skinScore(skin(tone, 22))
     assert.ok(some < 95 && many < some, `${tone}: ${some}, ${many}`)
   }
+})
+
+test('hair, lines and the edge of the face are not taken for skin marks', () => {
+  const [width, height] = [300, 300]
+  const read = (dark: (x: number, y: number) => boolean) => {
+    const rgb = Uint8ClampedArray.from({ length: width * height * 4 }, (_, index) => { const pixel = index >> 2; return (dark(pixel % width, Math.floor(pixel / width)) ? [90, 50, 40, 255] : [210, 160, 140, 255])[index & 3] })
+    return readSkin({ rgb, mask: new Uint8Array(width * height).fill(1), width, height }).marks
+  }
+  assert.equal(read(() => false), 0)
+  assert.equal(read((x, y) => Math.abs(x - y / 3 - 80) < 2), 0, 'a hair')
+  assert.equal(read((x) => x > 285), 0, 'shadow at the side')
+  assert.equal(read((_, y) => Math.abs(y - 90) < 2), 0, 'a line on the forehead')
+  assert.ok(read((x, y) => Math.hypot(x - 150, y - 150) < 4) > 0, 'a pimple')
+})
+
+test('women and men are compared with their own averages, also for the jaw angle', () => {
+  for (const id of ['jawAngle', 'nasofrontal', 'noseAngle', 'jawWidth', 'middleToLower']) {
+    const { norm } = DEFINITIONS.find((item) => item.id === id)!
+    assert.notEqual(norm!.male!.mean, norm!.female!.mean, id)
+  }
+  assert.ok(APART.jawAngle < 0 && APART.neckToFace > 0)
+  assert.ok(DEFINITIONS.filter(({ group }) => group === 'head').every(({ id }) => APART[id] === undefined), 'hair changes the head, so it says nothing about men and women')
 })
 
 test('a thin neck costs points, a normal one does not, and an unread neck is not scored', () => {

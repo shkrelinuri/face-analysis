@@ -1,6 +1,6 @@
 # FaceScore
 
-Measures a face from a front and a side photo, takes 77 measurements of the face and skull, compares them with published studies, and gives a score out of 10 with four pillars behind it. Everything runs in the browser, and photos stay on the device unless a signed-in person saves them.
+Measures a face from a front and a side photo, takes 78 measurements of the face and skull, compares them with published studies, and gives a score out of 10 with four pillars behind it. Everything runs in the browser, and photos stay on the device unless a signed-in person saves them.
 
 **[Try it in your browser](https://shkrelinuri.github.io/facescore/)**
 
@@ -10,7 +10,7 @@ Measures a face from a front and a side photo, takes 77 measurements of the face
 
 | Category | Measurements | Scored | Examples |
 | --- | --- | --- | --- |
-| Proportions | 9 | 6 | facial thirds, face height to width |
+| Proportions | 10 | 7 | facial thirds, face height to width |
 | Eyes and brows | 10 | 6 | spacing, tilt, opening, brow height |
 | Nose | 12 | 10 | width, length, projection, nasofrontal and nasolabial angles |
 | Mouth | 13 | 9 | width, fullness, lip projection, E-line |
@@ -18,7 +18,7 @@ Measures a face from a front and a side photo, takes 77 measurements of the face
 | Profile | 6 | 5 | convexity, face depth, midface height |
 | Head and skull | 9 | 6 | skull height to length, face compared with skull, skull behind the ear |
 
-Twenty-five are shown but not scored, because I found no average that fits how they are measured from a photo. Three skull values are only scored for men, because that survey had no women. It also reads skin marks, dark and red spots, under-eye darkness, left-right difference, and an estimated Norwood hair stage from both photos.
+Twenty-five are shown but not scored, because I found no average that fits how they are measured from a photo. Three skull values are only scored for men, because that survey had no women. It also reads spots on the skin (only small round ones, so hair, lines and glasses do not count), under-eye darkness, left-right difference, and an estimated Norwood hair stage from both photos.
 
 ## How it works
 
@@ -33,18 +33,26 @@ Twenty-five are shown but not scored, because I found no average that fits how t
 
 | Pillar | Weight | What it uses |
 | --- | --- | --- |
-| Harmony | 40% | how close all 52 scored values are to the average, 65% front and 35% side |
-| Features | 25% | skin marks, hair, left-right difference |
+| Harmony | 40% | how close all 53 scored values are to the average, 65% front and 35% side |
+| Features | 25% | spots on the skin, hair, left-right difference |
 | Angularity | 20% | jaw width and angle, face height to jaw width, chin projection, line under the chin |
 | Dimorphism | 15% | the values where adult men and women differ by at least 0.3 standard deviations |
 
 The overall score is a weighted geometric mean, so a weak pillar pulls it down more than a strong one lifts it. The share of people below a score is a rough estimate.
 
+Men and women get their own averages. For the jaw angle, the nose and the lips these come from studies that measured both apart, because averages for everyone together made women's jaws look too open and men's too sharp.
+
+## Height, build and comparing
+
+Both are optional and never change the face score. `src/face/body.ts` rates height, weight and body fat from studies of what people prefer on average, and joins them with the face (60% for men, 65% for women). Weights below the healthy range are not scored, and leaner is not better inside it.
+
+A report can be compared with a celebrity or an older report. Height and build count for both people or for neither, and only the values both have are used.
+
 ## Accounts
 
 Signing in is optional. A signed-in person has a profile with their latest score, all reports, progress over time and settings. Finished reports are saved there by themselves, with photos, as numbers only, or only on request. Moving a point later updates the same report. A saved report holds the numbers, and with the photos also a small copy of both and their points, so it opens again exactly as it was. Photos sit in a private Supabase bucket behind row level security, and are deleted with the report or the account. Reports are scored again from their values when they are read, so old and new ones stay comparable.
 
-The Celebs pages are filled by the site owner from the report screen. Someone can be added with a photo from Wikimedia Commons, where the license and the credit are filled in, or with the two measured photos and their source. A cover photo can be changed later without touching the scores, and the measured photos can be taken off the site.
+The Celebs pages are filled by the site owner from the report screen. Anyone else can suggest someone, with or without an account. A suggestion goes through an edge function that checks every value and limits how many can be sent, and waits in a private table until the owner publishes or rejects it. The owner is one account id in the database, so nothing in this code or in the browser can give someone those rights. Someone can be added with a photo from Wikimedia Commons, where the license and the credit are filled in, or with the two measured photos and their source. A cover photo can be changed later without touching the scores, and the measured photos can be taken off the site.
 
 ## Where the averages come from
 
@@ -55,7 +63,8 @@ The Celebs pages are filled by the site owner from the report screen. Someone ca
 - [Photos of 240 Iranian students](https://pmc.ncbi.nlm.nih.gov/articles/PMC4598381/): facial thirds and most profile values
 - [3D photos of 100 Spanish adults](https://pmc.ncbi.nlm.nih.gov/articles/PMC6714104/): ratios between widths and heights
 - [200 South Indian adults](https://pmc.ncbi.nlm.nih.gov/articles/PMC3562989/): eye tilt
-- [X-rays of Nepali adults](https://www.nepjol.info/index.php/JCMC/article/view/94179): jaw angle
+- [X-rays of Nepali adults](https://www.nepjol.info/index.php/JCMC/article/view/94179), with three more X-ray and CT studies for the difference between men and women: jaw angle
+- [Three profile studies](https://pmc.ncbi.nlm.nih.gov/articles/PMC6181845/) from Croatia, Tehran and Shiraz, about 400 people: nose and lip angles for men and women
 - [110 Croatian students](https://www.bib.irb.hr/330112): shown as a second average for four profile angles, not scored
 
 Some studies give lengths but no ratio. Those ratios and their spread are estimated from the lengths, and marked `derived` in `src/face/measure.ts`.

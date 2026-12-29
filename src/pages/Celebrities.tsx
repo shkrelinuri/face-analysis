@@ -1,16 +1,18 @@
 import { useState } from 'react'
-import { changeCover, deleteCelebrity, type Celebrity } from '../account/account'
+import { accountsOn, changeCover, deleteCelebrity, type Celebrity, type Submission } from '../account/account'
+import { combined, rateBody } from '../face/body'
 import { Cover } from '../components/Cover'
 import { PillarRows } from '../components/PillarRows'
 import { GROUPS, type Reference } from '../face/measure'
 import { PILLARS, type Pillar } from '../face/pillars'
+import { Waiting } from './Waiting'
 
-type Props = { list: Celebrity[]; id?: string; owner: boolean; onOpen: (id?: string) => void; onStart: () => void; onChanged: () => void }
+type Props = { list: Celebrity[]; id?: string; owner: boolean; onOpen: (id?: string) => void; onStart: () => void; onChanged: () => void; onCheck: (sent: Submission) => void }
 type Order = 'overall' | Pillar | 'name'
 
 const scoreOf = (star: Celebrity, order: Order) => (order === 'overall' || order === 'name' ? star.rating.overall : star.rating.pillars[order] ?? 0)
 
-export function Celebrities({ list, id, owner, onOpen, onStart, onChanged }: Props) {
+export function Celebrities({ list, id, owner, onOpen, onStart, onChanged, onCheck }: Props) {
   const [text, setText] = useState('')
   const [who, setWho] = useState<Reference | 'all'>('all')
   const [order, setOrder] = useState<Order>('overall')
@@ -24,6 +26,14 @@ export function Celebrities({ list, id, owner, onOpen, onStart, onChanged }: Pro
     <section className="page stars">
       <h1>Celebs</h1>
       <p className="lead">Well-known faces, measured from one front and one side photo with the same method as yours.</p>
+      {owner && <Waiting onCheck={onCheck} onChanged={onChanged} />}
+      {!owner && accountsOn && (
+        <div className="owner-note">
+          <h2>Someone missing?</h2>
+          <p>Measure them with a front and a side photo. At the end of the report, press <b>Suggest a celeb</b>. No account needed. It shows up here once it is checked.</p>
+          <button type="button" className="secondary" onClick={onStart}>Measure a celebrity</button>
+        </div>
+      )}
       {owner && (
         <div className="owner-note">
           <h2>Add someone</h2>
@@ -76,7 +86,8 @@ function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; ow
   const [asking, setAsking] = useState(false)
   const [problem, setProblem] = useState('')
   const [changing, setChanging] = useState(false)
-  const { rating, photo } = star
+  const { rating, photo, body } = star
+  const total = combined(rating.overall, rateBody(body, star.reference), star.reference)
   const links = [...(photo.own && star.cover_source ? [['Cover photo page', star.cover_source]] : []), ...(photo.front ? star.source.split(' ').filter(Boolean).map((link, index, all) => [all.length < 2 ? 'Where the photos are from' : index ? 'Side photo page' : 'Front photo page', link]) : [])]
   return (
     <section className="page star">
@@ -91,6 +102,7 @@ function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; ow
           {star.known_for && <p className="lead">{star.known_for}</p>}
           <p className="score"><strong>{rating.overall.toFixed(1)}</strong><span>out of 10, higher than about {rating.above}% of people</span></p>
           <PillarRows pillars={rating.pillars} />
+          {total !== undefined && <p className="both">With height and build <b>{total.toFixed(1)}</b> {body.height} cm</p>}
           <p className="both">Front harmony <b>{rating.views.front?.toFixed(1) ?? 'n/a'}</b> Side harmony <b>{rating.views.side?.toFixed(1) ?? 'n/a'}</b></p>
         </div>
       </div>

@@ -11,7 +11,7 @@ The site works without any of this, and then everything is open. To turn it on y
 
 Sign-in works from here on, and saving is free. The sign-in button appears by itself once Google is on.
 
-To add celebrities, make your own Google address an owner with `insert into public.owners values ('you@example.com');` in the SQL editor. After signing in, the form is at the end of every report.
+To add celebrities, sign in once and make your own account the owner in the SQL editor: `insert into public.owners select email, id from auth.users where email = 'you@example.com';`. The right belongs to that one account, not to the address. After signing in, the form is at the end of every report.
 
 ## 2. Payments
 
@@ -39,5 +39,5 @@ Build with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for accounts.
 
 ```sh
 npm test
-psql -f tests/database/setup.sql $(printf ' -f %s' supabase/migrations/*.sql) -f tests/database/access.sql -f tests/database/reports.sql -f tests/database/profiles.sql
+psql -f tests/database/setup.sql $(printf ' -f %s' supabase/migrations/*.sql) -f tests/database/access.sql -f tests/database/reports.sql -f tests/database/profiles.sql -f tests/database/submissions.sql
 ```

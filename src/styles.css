@@ -560,6 +560,37 @@ select, input[type='text'] { min-height: 44px; padding: 0 12px; border: 1px soli
 .keep-bar input { width: 200px; }
 .keep-bar .notice { flex: 1 1 100%; margin: 0; }
 
+/* Height and build, and comparing */
+.body-box { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px 56px; align-items: center; margin-top: 56px; padding: 28px 32px; }
+.body-box h2 { font-size: 24px; }
+.body-box p { margin-top: 6px; color: var(--soft); }
+.body-fields { margin-top: 18px; }
+.body-fields label { font-size: 15px; font-weight: 500; }
+.body-fields label span { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--soft); font-weight: 400; }
+.body-fields input { width: 84px; color: var(--ink); }
+.body-score > p:first-child { display: flex; align-items: baseline; justify-content: space-between; margin: 0; color: var(--ink); font-weight: 540; }
+.body-score strong { font-size: 64px; line-height: 1; font-weight: 330; letter-spacing: -.02em; }
+.body-score dl { display: flex; gap: 26px; margin-top: 10px; }
+.body-score dl div { display: flex; gap: 8px; }
+.body-score dt { color: var(--soft); }
+.body-score dd { font-weight: 550; }
+.compare h3 { margin-top: 28px; }
+.both-or-none { margin-top: 14px; padding: 8px 16px; border-radius: 12px; background: var(--raised); font-size: 15px; }
+.compare td, .compare thead th + th { width: 21%; padding-left: 10px; overflow-wrap: anywhere; }
+.trap { position: absolute; left: -9999px; }
+.add-star.closed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 40px; }
+.add-star.closed p { margin-bottom: 0; }
+.waiting-list { margin-top: 32px; }
+.waiting-list > p { margin-top: 6px; color: var(--soft); }
+.waiting-list > ul { display: grid; gap: 14px; margin-top: 18px; }
+.waiting-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px 28px; align-items: center; }
+.waiting-list li p { margin: 4px 0; color: var(--soft); font-size: 15px; overflow-wrap: anywhere; }
+.waiting-list li .row { margin-top: 12px; }
+.sent-photos { display: flex; gap: 10px; }
+.sent-photos img, .sent-photos .blank { display: block; width: 96px; height: 120px; border-radius: 12px; object-fit: cover; background: var(--raised); }
+.sent-photos figcaption { min-height: 0; margin-top: 4px; color: var(--soft); font-size: 13px; }
+@media (max-width: 760px) { .body-box, .waiting-list li { grid-template-columns: minmax(0, 1fr); } .body-box { margin-top: 40px; padding: 20px 18px; } }
+
 /* Profile */
 .card { padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sheet); }
 .card h2 { font-size: 20px; }

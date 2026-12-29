@@ -1,4 +1,5 @@
 // Four pillars from the measurements, each from 0 to 10 with 5 as the average, and one overall score. No DOM here.
+import { PHOTO } from './photo.ts'
 import { DEFINITIONS, GROUPS, NORWOOD, matchFor, normFor, type Group, type Measured, type Reference, type View } from './measure.ts'
 
 export type Pillar = 'harmony' | 'features' | 'angularity' | 'dimorphism'
@@ -53,13 +54,15 @@ export const SHARP: Record<string, { sign: 1 | -1; menOnly?: boolean }> = {
   jawWidth: { sign: 1, menOnly: true }, faceToJaw: { sign: -1, menOnly: true }, jawAngle: { sign: -1 }, chinAhead: { sign: 1 }, neckAngle: { sign: -1 },
 }
 /**
- * How far apart men and women are on a measurement, in standard deviations. Positive when it is larger in men.
- * Only from studies of adults: the Shiraz group was 16 to 18, an age when faces are still growing apart.
+ * How far apart men and women are on a measurement, in standard deviations of a photo. Positive when it is larger in men.
+ * Only from studies with adults: the Shiraz group was 16 to 18, an age when faces are still growing apart.
+ * The skull is left out, because thick hair makes a head look larger and the face on it smaller, for men and women alike.
  */
-export const APART: Record<string, number> = Object.fromEntries(DEFINITIONS.flatMap(({ id, norm, source }) => {
-  if (!norm?.male || !norm.female || source === 'shiraz') return []
+export const APART: Record<string, number> = Object.fromEntries(DEFINITIONS.flatMap(({ id, group, norm, source }) => {
+  if (!norm?.male || !norm.female || source === 'shiraz' || group === 'head') return []
   const apart = (norm.male.mean - norm.female.mean) / Math.sqrt((norm.male.sd ** 2 + norm.female.sd ** 2) / 2)
-  return Math.abs(apart) >= 0.3 ? [[id, apart]] : []
+  // What is hard to read from a photo says less.
+  return Math.abs(apart) >= 0.3 ? [[id, apart / (PHOTO[id]?.[1] ?? 1.2)]] : []
 }))
 
 /** How one measurement pulls on angularity or dimorphism: positive is sharper, or more typical of the group. */
@@ -83,7 +86,8 @@ function combine(pillar: 'angularity' | 'dimorphism', items: Scored[], reference
 
 /** No study gives an average for these three, so the scales were set by looking at about 30 test photos. */
 const HAIR = [6.5, 6, 4.5, 3.5, 2.5, 2, 2]
-export const skinScale = (marks: number) => clamp(5 - 1.6 * Math.log((marks * 100 + 0.5) / 4), 1, 9)
+/** 0% is clear skin, 1% a few spots, 4% clear acne. A photo can't show more than clear, so 7.5 is the most. */
+export const skinScale = (marks: number) => clamp(7.5 - 1.85 * Math.log(1 + (marks * 100) / 0.35), 1, 7.5)
 export const symmetryScale = (percent: number) => clamp(5 - 2 * Math.log2(Math.max(percent, 0.1) / 0.9), 1, 9)
 
 /** Jaw values that say the same as the sharp ones, seen from another side. */

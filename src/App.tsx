@@ -2,9 +2,9 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AccountMenu } from './account/AccountMenu'
 import { PassDialog } from './account/PassDialog'
 import { Profile, type Theme } from './account/Profile'
-import { accountsOn, deleteScan, loadCelebrities, openReport, paymentsOn, renameScan, saveScan, useAccount, type Celebrity, type SavedAs, type Scan } from './account/account'
+import { accountsOn, deleteScan, deleteSubmission, loadCelebrities, openReport, openSubmission, paymentsOn, renameScan, saveScan, useAccount, type Celebrity, type Report, type SavedAs, type Scan, type Submission } from './account/account'
 import { nameOf } from './account/words'
-import { analyzeFront, analyzeSide, type Detection, type FrontResult } from './analysis/detect'
+import { analyzeFront, analyzeSide, readSkinAgain, type Detection, type FrontResult } from './analysis/detect'
 import { Camera } from './components/Camera'
 import { Landing } from './components/Landing'
 import { PhotoCanvas } from './components/PhotoCanvas'
@@ -14,6 +14,7 @@ import { Result } from './components/Result'
 import { measure, type Point, type Points, type Reference, type View } from './face/measure'
 import { rate } from './face/pillars'
 import type { Facing } from './face/profile'
+import type { Body } from './face/body'
 import { FRONT_POINTS, SIDE_POINTS, frontPoints } from './face/points'
 import { hairStage, type SideHair } from './face/hair'
 import { straightener } from './face/straight'
@@ -47,7 +48,7 @@ type Side = Photo & { crop: Box; points: Points; found: Points; hidden: string[]
 type Front = Side & { result: FrontResult; file?: File; /** Camera distance in centimeters, when known. */ distance?: number; /** The distance as the phone wrote it into the photo. */ read?: number }
 type SidePhoto = Side & { hair?: SideHair; turned?: boolean; facing?: Facing }
 /** What a refresh brings back, apart from the two pictures. */
-type Work = { step: Step; reference: Reference; adult: boolean; hair?: number | null; opened?: string; stored: boolean; saved?: SavedAs; label: string; front: Front | null; side: SidePhoto | null }
+type Work = { step: Step; reference: Reference; adult: boolean; hair?: number | null; opened?: string; stored: boolean; saved?: SavedAs; label: string; body?: Body; front: Front | null; side: SidePhoto | null }
 
 const INFO = { front: FRONT_POINTS, side: SIDE_POINTS }
 /** The model only knows roughly where these are, or hair hides them. */
@@ -131,6 +132,9 @@ export default function App() {
   /** Where this report is saved, so a change updates it. */
   const [saved, setSaved] = useState<SavedAs>()
   const [label, setLabel] = useState('')
+  const [body, setBody] = useState<Body>({})
+  /** A visitor's report that the owner is checking. */
+  const [checking, setChecking] = useState<Submission>()
   /** Chosen for this one report, instead of what the profile says. */
   const [keepThis, setKeepThis] = useState<boolean>()
   const [saving, setSaving] = useState(false)
@@ -181,6 +185,7 @@ export default function App() {
         setStored(work.stored)
         setSaved(work.saved)
         setLabel(work.label ?? '')
+        setBody(work.body ?? {})
         // The address only says that photos are being measured, not at which step.
         if (first && second) setStep((now) => (now === 'photos' ? work.step : now))
       }
@@ -194,10 +199,10 @@ export default function App() {
     if (!awake || returned || (!front && !side)) return undefined
     const timer = window.setTimeout(() => {
       const bare = <T extends Side>(photo: T | null) => photo && { ...photo, url: '', blob: undefined, file: undefined }
-      void keep('work', { step: last.current, reference, adult, hair, opened, stored, saved, label, front: bare(front), side: bare(side) } satisfies Work)
+      void keep('work', { step: last.current, reference, adult, hair, opened, stored, saved, label, body, front: bare(front), side: bare(side) } satisfies Work)
     }, 200)
     return () => window.clearTimeout(timer)
-  }, [awake, step, front, side, reference, adult, hair, opened, stored, saved, label])
+  }, [awake, step, front, side, reference, adult, hair, opened, stored, saved, label, body])
   // The pictures only change when a new one is added, so they are kept apart from the points.
   const keepPhoto = (name: View, blob?: Blob) => { if (blob) void blob.arrayBuffer().then((data) => keep(name, { data, type: blob.type } satisfies KeptPhoto)) }
   useEffect(() => { if (awake) keepPhoto('front', front?.blob) }, [awake, front?.blob])
@@ -275,23 +280,39 @@ export default function App() {
     setHair(undefined)
     fresh()
     setKeepThis(undefined)
+    setBody({})
+    setChecking(undefined)
     if (account.settings) setReference(account.settings.reference)
     void forget()
   }
   const start = () => { if (opened !== undefined) clear(); go('photos') }
 
-  const openSaved = (scan: Scan) => attempt('report', async () => {
-    const report = await openReport(scan.id)
+  const show = async (report: Report) => {
     clear()
-    setFront({ ...report.front, crop: cropFront(report.front.points, report.front) })
+    const { result } = report.front
+    const skin = await readSkinAgain(report.front.url, result.landmarks).catch(() => undefined)
+    setFront({ ...report.front, result: { ...result, skin }, crop: cropFront(report.front.points, report.front) })
     setSide({ ...report.side, crop: cropSide(report.side.points, report.side) })
     setHair(report.hair)
     setReference(report.reference)
     setAdult(true)
+  }
+  const openSaved = (scan: Scan) => attempt('report', async () => {
+    await show(await openReport(scan.id))
     setOpened(nameOf(scan))
     setSaved({ id: scan.id, photos: scan.photos })
     setLabel(scan.label)
-    setStored(true)
+    setBody(scan.body)
+    // Reports from before the skin was read in a new way are brought up to date.
+    setStored(scan.spots !== null)
+    go('report')
+  })
+  const check = (sent: Submission) => attempt('report', async () => {
+    await show(await openSubmission(sent))
+    setOpened(sent.name)
+    setBody(sent.body)
+    setKeepThis(false)
+    setChecking(sent)
     go('report')
   })
 
@@ -327,16 +348,18 @@ export default function App() {
   // Every change makes a new outcome, so an older save never marks a newer report as saved.
   const now = useRef(outcome)
   now.current = outcome
+  const bodyNow = useRef(body)
+  bodyNow.current = body
   const wants = keepThis ?? (account.settings ? account.settings.keep !== 'ask' && !front?.credit : false)
   const store = async () => {
     if (!outcome || !front || !side || saving) return
     setSaving(true)
     setSaveProblem('')
     try {
-      const at = await saveScan(outcome.rating, outcome.measured, outcome.extras, { reference, hair, front, side }, { photos: account.settings?.keep !== 'numbers', label, saved })
+      const at = await saveScan(outcome.rating, outcome.measured, outcome.extras, body, { reference, hair, front, side }, { photos: account.settings?.keep !== 'numbers', label, saved })
       setSaved(at)
       if (at.photos && !account.settings?.picture) void account.change({ picture: at.id }).catch(() => {})
-      if (now.current === outcome) setStored(true)
+      if (now.current === outcome && bodyNow.current === body) setStored(true)
     } catch (error) { setSaveProblem((error as Error).message) }
     setSaving(false)
   }
@@ -348,7 +371,7 @@ export default function App() {
     if (!due) return undefined
     const timer = window.setTimeout(() => void storeNow.current(), 900)
     return () => window.clearTimeout(timer)
-  }, [due, outcome])
+  }, [due, outcome, body])
   const discard = async () => {
     if (!saved) return
     setSaving(true)
@@ -442,7 +465,8 @@ export default function App() {
       <main>
         {step === 'home' && <Landing sample={demo} measured={demo?.measured ?? []} stars={stars} onStart={start} onMethod={() => go('method')} onStars={(id) => go('stars', id)} />}
         {step === 'method' && <Method onStart={start} />}
-        {step === 'stars' && <Celebrities list={stars} id={star} owner={account.owner} onOpen={(id) => go('stars', id)} onStart={start} onChanged={findStars} />}
+        {step === 'stars' && <Celebrities list={stars} id={star} owner={account.owner} onOpen={(id) => go('stars', id)} onStart={start} onChanged={findStars} onCheck={check} />}
+        {step === 'stars' && notice && <p className="page notice" role="alert">{notice}</p>}
 
         {step === 'support' && <Support onMethod={() => go('method')} />}
 
@@ -526,11 +550,16 @@ export default function App() {
               opened={opened}
               extras={outcome.extras}
               account={account}
+              report={{ reference, hair, front, side }}
+              body={body}
+              onBody={(next) => { setStored(false); setSaveProblem(''); setBody(next) }}
+              stars={stars}
+              sent={checking}
               keep={{ state: saving ? 'busy' : stored ? 'yes' : due ? 'soon' : 'no', label, problem: saveProblem, onSave: () => { setKeepThis(true); void store() }, onRename: rename, onDiscard: discard }}
               credits={{ front: front.credit, side: side.credit }}
               onPass={() => setPassOpen(true)}
               onProfile={(tab) => go('profile', tab)}
-              onCelebrities={() => { findStars(); go('stars') }}
+              onCelebrities={(id) => { if (checking) void deleteSubmission(checking.id).catch(() => {}); findStars(); go('stars', id) }}
             />
             {WrittenReport && front.file && <Suspense fallback={null}><WrittenReport file={front.file} /></Suspense>}
             <div className="page row after">
@@ -543,7 +572,7 @@ export default function App() {
 
         {step === 'profile' && notice && <p className="page notice" role="alert">{notice}</p>}
         {step === 'profile' && (account.user
-          ? <Profile account={account} tab={star} busy={busy !== null} theme={choice} onTheme={chooseTheme} onTab={(tab) => go('profile', tab || undefined)} onOpen={openSaved} onNew={() => { clear(); go('photos') }} onGone={(id) => { if (saved?.id === id) { setSaved(undefined); setStored(false); setKeepThis(false); setOpened(undefined) } }} onDeleted={() => { clear(); setDeleted(true) }} />
+          ? <Profile account={account} stars={stars} tab={star} busy={busy !== null} theme={choice} onTheme={chooseTheme} onTab={(tab) => go('profile', tab || undefined)} onOpen={openSaved} onNew={() => { clear(); go('photos') }} onGone={(id) => { if (saved?.id === id) { setSaved(undefined); setStored(false); setKeepThis(false); setOpened(undefined) } }} onDeleted={() => { clear(); setDeleted(true) }} />
           : <section className="page back"><h1>{deleted ? 'Your account is deleted' : 'Your profile'}</h1><p className="lead">{deleted ? 'Your sign-in and all saved reports with their photos are gone. You can still measure your face without an account.' : 'Sign in and every finished report is saved here, with your progress over time.'}</p><div className="row">{!deleted && account.ready && <button type="button" className="primary" onClick={() => account.signIn().catch((error: Error) => setNotice(error.message))}>Sign in with Google</button>}<button type="button" className="secondary" onClick={() => go('home')}>Back to the start</button></div></section>)}
       </main>
 
