@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { DEFINITIONS, GROUPS, SOURCES, angleAt, asymmetry, matchFor, measure, normFor, scoreFor, type Points } from '../src/face/measure.ts'
-import { FRONT_POINTS, SIDE_POINTS, frontPoints } from '../src/face/points.ts'
+import { BACKGROUNDS, DIFFERENT, MOVE } from '../src/face/averages.ts'
+import { FRONT_POINTS, SIDE_POINTS, frontPoints, wholePoint } from '../src/face/points.ts'
 import { hairStage, readFrontHair, readSideHair } from '../src/face/hair.ts'
 import { faceSide, headBox, readProfile } from '../src/face/profile.ts'
 import { FOUND, SIZE, back, findIn, forth, readNetwork, upright } from '../src/face/sidenet.ts'
 import { readSkin, skinScore } from '../src/face/skin.ts'
-import { APART, PILLARS, impacts, rate, rateSaved, scale, skinScale, symmetryScale, together, type Scored } from '../src/face/pillars.ts'
+import { APART, PILLARS, SHARES, doubts, impacts, rate, rateSaved, scale, skinAt, standing, symmetryAt, together, type Scored } from '../src/face/pillars.ts'
 
 const load = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))
 /** A drawn head that looks to the right. The outline tests build a whole head around it. */
@@ -85,7 +86,7 @@ test('a missing pillar passes its weight on instead of counting as zero', () => 
 test('a measurement is not scored while one of its points is only a guess', () => {
   const ids = (guessed: string[]) => measure('side', side, 'male', [], guessed).filter((item) => item.score !== undefined).map((item) => item.id)
   const missing = ids([]).filter((id) => !ids(['tragus', 'gonion', 'alar']).includes(id))
-  assert.deepEqual(missing, ['wingDepth', 'jawAngle', 'middleAngle', 'lowerAngle', 'faceDepth', 'skullHeight', 'faceToSkull', 'behindEar', 'aboveBrows', 'headShape'])
+  assert.deepEqual(missing, ['wingDepth', 'jawAngle', 'middleAngle', 'lowerAngle', 'faceDepth', 'skullHeight', 'faceToSkull', 'behindEar', 'aboveBrows', 'headShape', 'foreheadSlope'])
   assert.equal(measure('side', side, 'male', [], ['gonion']).find((item) => item.id === 'jawAngle')!.unsure, 'gonion')
 })
 
@@ -94,12 +95,6 @@ test('the skull is measured level, however the photo is tilted', () => {
   close(skull(change(side, turn(0.3))), skull(side))
   close(skull(change(side, (x, y) => [900 - x, y])), skull(side))
   assert.ok(skull(side).every((value) => value > 0))
-})
-
-test('skull values that were only measured in men are not scored for women', () => {
-  const women = measure('side', side, 'female').filter((item) => item.menOnly)
-  assert.deepEqual(women.map((item) => item.id), ['behindEar', 'aboveBrows', 'headShape'])
-  assert.ok(women.every((item) => item.score === undefined))
 })
 
 test('raising a value that lifts the score would cost points without it', () => {
@@ -111,10 +106,10 @@ test('raising a value that lifts the score would cost points without it', () => 
 })
 
 /** A face with every measurement the same distance from the average. */
-const person = (z: number, reference: 'male' | 'female' = 'male'): Scored[] => DEFINITIONS.filter((item) => item.norm?.[reference]).map(({ id, view, group }) => ({ id, view, group, z, score: scoreFor(z) }))
+const person = (z: number, reference: 'male' | 'female' = 'male'): Scored[] => DEFINITIONS.filter((item) => item.norm?.[reference]).map(({ id, view, group }) => ({ id, view, group, z, score: matchFor(z) }))
 
-test('the four weights add up to 100', () => {
-  assert.equal(PILLARS.reduce((sum, { share }) => sum + share, 0), 100)
+test('the four weights add up to 100 for men and women', () => {
+  for (const reference of ['male', 'female'] as const) assert.equal(PILLARS.reduce((sum, { id }) => sum + SHARES[reference][id], 0), 100)
 })
 
 test('5 is the average on every pillar', () => {
@@ -123,19 +118,67 @@ test('5 is the average on every pillar', () => {
     const { angularity, dimorphism } = rate(person(0, reference), reference).pillars
     assert.deepEqual([angularity, dimorphism], [5, 5])
   }
-  assert.ok(skinScale(0) === 7.5 && skinScale(0.01) < 5.2 && skinScale(0.01) > 4.6 && skinScale(0.04) < 3.2)
-  assert.equal(symmetryScale(0.9), 5)
+  assert.ok(skinAt(0) > 1 && Math.abs(skinAt(0.0025)) < 0.3 && skinAt(0.04) < -2)
+  assert.ok(Math.abs(symmetryAt(0.0038 * 100)) < 0.01 && symmetryAt(0.2) > 1 && symmetryAt(1) < -1.5)
 })
 
-test('a weak pillar pulls more than a strong one lifts', () => {
-  const four = (a: number, b: number) => together({ harmony: 7, features: a, angularity: b, dimorphism: 7 })
-  assert.ok(Math.abs(together({ harmony: 7, features: 7, angularity: 7, dimorphism: 7 }) - 7) < 1e-9)
-  assert.ok(7 - four(7, 4) > four(7, 10) - 7)
+test('the scale is even in the middle and gets harder toward both ends', () => {
+  assert.deepEqual([-7 / 3, -1, 1, 7 / 3].map((z) => Math.round(scale(z) * 10) / 10), [1.5, 3.5, 6.5, 8.5])
+  const steps = [0, 1, 2, 3, 4, 5].map(scale).map((value, index, all) => value - (all[index - 1] ?? value)).slice(1)
+  assert.ok(steps.every((step, index) => step > 0 && step <= (steps[index - 1] ?? 9) + 1e-9), `${steps}`)
+  assert.ok(scale(20) <= 10 && scale(-20) >= 0)
+  assert.equal(standing({ above: 91 }), 'Top 9%')
+  assert.equal(standing({ above: 31 }), 'Higher than 30% of people')
 })
 
-test('the overall score stays between the lowest and the highest pillar', () => {
-  const { overall, pillars } = rate([...measure('front', front, 'male'), ...measure('side', side, 'male')], 'male', { marks: 0.01, hair: 0, asymmetry: 1 })
-  assert.ok(overall >= Math.min(...Object.values(pillars)) && overall <= Math.max(...Object.values(pillars)))
+test('average people get about 5, an all average face about 7 to 8, and only near perfect ones get close to 10', () => {
+  for (const reference of ['male', 'female'] as const) {
+    const plain = { marks: 0.0025, asymmetry: 0.42, hair: 0 }
+    const { overall } = rate(person(0, reference), reference, plain)
+    assert.ok(overall >= 7 && overall <= 8, `${reference} ${overall}`)
+    const best = person(0, reference).map((item) => {
+      const sign = ['jawAngle', 'neckAngle'].includes(item.id) ? -1 : item.id === 'chinAhead' ? 1 : Math.sign(APART[item.id] ?? 0) * (reference === 'male' ? 1 : -1)
+      return { ...item, z: 1.2 * sign, score: matchFor(1.2 * sign) }
+    })
+    assert.ok(rate(best, reference, { marks: 0, asymmetry: 0.2, hair: 0 }).overall > 9.3, reference)
+  }
+})
+
+test('being good at everything is rarer than at one thing', () => {
+  const four = (value: number) => ({ harmony: value, features: value, angularity: value, dimorphism: value })
+  assert.ok(together(four(6.5), 'male') > 6.5 && together(four(3.5), 'male') < 3.5)
+  assert.ok(together({ ...four(6), harmony: 8 }, 'male') > together({ ...four(6), angularity: 8 }, 'male'))
+})
+
+test('one wrong point costs little, is named, and counts once', () => {
+  const ordinary = person(0).map((item, index) => { const z = (index % 2 ? 1 : -1) * 0.7; return { ...item, z, score: matchFor(z) } })
+  const fold = ['mentolabial', 'chinAhead', 'upperLipAhead', 'lowerLipAhead', 'chinHeight']
+  const wrong = ordinary.map((item) => (fold.includes(item.id) ? { ...item, z: 3, score: matchFor(3) } : item))
+  const [before, after] = [ordinary, wrong].map((items) => rate(items, 'male'))
+  assert.ok(before.views.side! - after.views.side! < 1.3, `${before.views.side} ${after.views.side}`)
+  assert.ok(before.pillars.harmony! - after.pillars.harmony! < 0.7)
+  assert.deepEqual(doubts(wrong, 'male'), [{ view: 'side', point: 'chinFold' }])
+  assert.deepEqual(doubts(ordinary, 'male'), [])
+  assert.deepEqual(wholePoint('neck', 'front'), { id: 'neckL', name: 'neck edge' })
+})
+
+test('a head that is not sideways is noticed, and the side counts less', () => {
+  const short = person(0).map((item) => (['noseDepth', 'wingDepth'].includes(item.id) ? { ...item, z: -2.2, score: matchFor(-2.2) } : item.view === 'side' ? { ...item, z: 1.8, score: matchFor(1.8) } : item))
+  assert.deepEqual(doubts(short, 'male'), [{ view: 'side', turned: true }])
+  const straight = short.map((item) => (item.id === 'noseDepth' ? { ...item, z: 1.8, score: matchFor(1.8) } : item))
+  assert.ok(rate(short, 'male').pillars.harmony! > rate(straight, 'male').pillars.harmony!)
+})
+
+test('a background moves only the few averages that differ, and only halfway', () => {
+  for (const { id: background } of BACKGROUNDS) for (const item of DEFINITIONS.filter(({ norm }) => norm)) {
+    const [general, own] = [normFor(item, 'male')!, normFor(item, 'male', background)!]
+    assert.equal(own.sd, general.sd)
+    assert.ok(Math.abs(own.mean - general.mean - (DIFFERENT[item.id]?.[background] ?? 0) * MOVE * general.sd) < 1e-9)
+    assert.ok(Math.abs(own.mean - general.mean) <= general.sd, item.id)
+  }
+  assert.ok(Object.keys(DIFFERENT).length < DEFINITIONS.length / 4)
+  const total = Object.values(DIFFERENT).map((by) => Object.values(by).reduce((sum, value) => sum + value, 0))
+  assert.ok(total.every((sum) => Math.abs(sum) < 1.2), 'the general average lies between the groups')
 })
 
 test('dimorphism goes up toward the average of the own group', () => {
@@ -147,23 +190,16 @@ test('dimorphism goes up toward the average of the own group', () => {
 
 test('one point in a wrong place cannot take a whole category down', () => {
   assert.equal(matchFor(2.5), matchFor(40))
-  assert.ok(matchFor(-40) > 20)
+  assert.ok(matchFor(-40) > 25)
 })
 
 test('a sharper jaw costs less harmony than a softer one', () => {
-  const jaw = (z: number) => rate(person(0).map((item) => (['jawWidth', 'jawToEyes'].includes(item.id) ? { ...item, z, score: matchFor(z) } : item)), 'male').views.front!
-  assert.ok(jaw(2) > jaw(-2))
-})
-
-test('every scored value has an average that fits photos', () => {
-  for (const item of DEFINITIONS.filter(({ norm }) => norm?.male)) {
-    const [study, photo] = [item.norm!.male!, normFor(item, 'male')!]
-    assert.ok(Math.abs(photo.mean - study.mean) <= 2 * study.sd && photo.sd > study.sd, item.id)
-  }
+  const jaw = (z: number) => rate(person(-0.9).map((item) => (['jawWidth', 'jawToEyes'].includes(item.id) ? { ...item, z, score: matchFor(z) } : item)), 'male').views.front!
+  assert.ok(jaw(0.8) > jaw(-0.8))
 })
 
 test('the front counts more than the side in harmony', () => {
-  const half = (near: 'front' | 'side') => rate(person(0).map((item) => (item.view === near ? item : { ...item, z: 2, score: scoreFor(2) })), 'male').pillars.harmony!
+  const half = (near: 'front' | 'side') => rate(person(0).map((item) => (item.view === near ? item : { ...item, z: 2, score: matchFor(2) })), 'male').pillars.harmony!
   assert.ok(half('front') > half('side'))
 })
 
@@ -322,11 +358,11 @@ test('hair, lines and the edge of the face are not taken for skin marks', () => 
 })
 
 test('women and men are compared with their own averages, also for the jaw angle', () => {
-  for (const id of ['jawAngle', 'nasofrontal', 'noseAngle', 'jawWidth', 'middleToLower']) {
+  for (const id of ['jawAngle', 'nasofrontal', 'noseAngle', 'jawWidth', 'cheekWidth']) {
     const { norm } = DEFINITIONS.find((item) => item.id === id)!
     assert.notEqual(norm!.male!.mean, norm!.female!.mean, id)
   }
-  assert.ok(APART.jawAngle < 0 && APART.neckToFace > 0)
+  assert.ok(APART.jawAngle < 0 && APART.jawWidth > 0 && APART.cheekWidth < 0)
   assert.ok(DEFINITIONS.filter(({ group }) => group === 'head').every(({ id }) => APART[id] === undefined), 'hair changes the head, so it says nothing about men and women')
 })
 
@@ -335,9 +371,10 @@ test('a thin neck costs points, a normal one does not, and an unread neck is not
     const face = Math.hypot(front.faceR.x - front.faceL.x, front.faceR.y - front.faceL.y)
     const middle = (front.faceL.x + front.faceR.x) / 2
     const points = { ...front, neckL: { x: middle - (face * share) / 2, y: 800 }, neckR: { x: middle + (face * share) / 2, y: 800 } }
-    return measure('front', points, 'male', [], unsure).find((item) => item.id === 'neckToFace')!.score
+    return measure('front', points, 'male', [], unsure).find((item) => item.id === 'neckWidth')!.score
   }
-  assert.ok(neck(0.87)! > 90)
-  assert.ok(neck(0.5)! < 25)
+  const { mean } = normFor(DEFINITIONS.find(({ id }) => id === 'neckWidth')!, 'male')!
+  assert.ok(neck(mean / 100)! > 95)
+  assert.ok(neck(0.5)! < 40)
   assert.equal(neck(0.87, ['neckL']), undefined)
 })

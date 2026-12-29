@@ -1,26 +1,33 @@
-// Four pillars from the measurements, each from 0 to 10 with 5 as the average, and one overall score. No DOM here.
-import { PHOTO } from './photo.ts'
+// Four pillars from the measurements and one overall score. 5 is the average person. No DOM here.
 import { DEFINITIONS, GROUPS, NORWOOD, matchFor, normFor, type Group, type Measured, type Reference, type View } from './measure.ts'
+import type { Background } from './averages.ts'
 
 export type Pillar = 'harmony' | 'features' | 'angularity' | 'dimorphism'
 
-/**
- * Harmony counts most, because closeness to the average has the best support in studies. Masculinity in men
- * has mixed support, so dimorphism counts least. The exact shares are a choice made for this app.
- */
-export const PILLARS: { id: Pillar; label: string; share: number; short: string; explain: string }[] = [
-  { id: 'harmony', label: 'Harmony', share: 40, short: 'How well the parts fit together', explain: 'Compares the proportions and angles of your face and skull with the averages of published studies. The closer they are together, the higher the score.' },
-  { id: 'features', label: 'Features', share: 25, short: 'Skin, hair and symmetry', explain: 'How clear the skin is, how full the hair is, and how alike the two halves of the face are.' },
-  { id: 'angularity', label: 'Angularity', share: 20, short: 'How sharp the jaw and chin are', explain: 'Jaw width and angle, chin projection and the line under the chin. Sharper than average scores higher.' },
-  { id: 'dimorphism', label: 'Dimorphism', share: 15, short: 'How masculine or feminine it reads', explain: 'Uses the measurements that differ most between men and women in the studies. It shows how typical a face is for the group you compare with. It says nothing about who someone is.' },
+export const PILLARS: { id: Pillar; label: string; short: string; explain: string }[] = [
+  { id: 'harmony', label: 'Harmony', short: 'How well the parts fit together', explain: 'Compares the proportions and angles of your face and skull with the averages of real people. The closer they are together, the higher the score.' },
+  { id: 'features', label: 'Features', short: 'Skin, hair and symmetry', explain: 'How clear the skin is, how full the hair is, and how alike the two halves of the face are.' },
+  { id: 'angularity', label: 'Angularity', short: 'How sharp the jaw and chin are', explain: 'Jaw width and angle, chin projection and the line under the chin. Sharper than average scores higher.' },
+  { id: 'dimorphism', label: 'Dimorphism', short: 'How masculine or feminine it reads', explain: 'Uses the measurements that differ most between men and women. It shows how typical a face is for the group you compare with. It says nothing about who someone is.' },
 ]
-export const VIEW_SHARE: Record<View, number> = { front: 65, side: 35 }
+/**
+ * How much each pillar counts. In studies, and in the 100 rated faces this was checked with, typically feminine
+ * features go together with higher ratings for women, while the same link is weak for men.
+ */
+export const SHARES: Record<Reference, Record<Pillar, number>> = {
+  male: { harmony: 40, features: 25, angularity: 20, dimorphism: 15 },
+  female: { harmony: 35, features: 25, angularity: 10, dimorphism: 30 },
+}
+/** People mostly see a face from the front, and the side is harder to read from a photo. */
+export const VIEW_SHARE: Record<View, number> = { front: 70, side: 30 }
+/** What is left of the side when the head was turned. */
+const TURNED_SHARE = 12
 export const FEATURE_SHARE = { skin: 45, hair: 30, symmetry: 25 }
 
 export type Extras = { /** Share of the skin with marks, 0 to 1. */ marks?: number; /** Norwood stage, from 0. */ hair?: number; /** Left-right difference in percent. */ asymmetry?: number }
 export type Rating = {
   overall: number
-  /** Share of people with a lower overall score, 5 to 95 in steps of 5. A rough estimate. */
+  /** Share of people with a lower overall score, 1 to 99. A rough estimate. */
   above: number
   pillars: Partial<Record<Pillar, number>>
   /** Harmony in each photo. */
@@ -32,20 +39,35 @@ export type Rating = {
 /** `z` is the distance from the average in standard deviations. */
 export type Scored = Pick<Measured, 'id' | 'view' | 'group' | 'z' | 'score'>
 
-/** Parts of the same jaw go together a little, so they say less than separate measurements would. */
-const TOGETHER = 0.1
-/** Average and spread of the raw harmony of ordinary people in photos, from the photos behind PHOTO. */
-const NORMAL = { front: [85, 6], side: [82, 7], both: [84, 5] } as const
-/** The same for the overall score. Four pillars even each other out, so a high overall score is rarer than one high pillar. */
-const OVERALL = [5, 0.75] as const
-
 const clamp = (value: number, low = 0, high = 10) => Math.max(low, Math.min(high, value))
-/** 5 at the average and 1.25 more for each standard deviation. */
-export const scale = (z: number) => clamp(5 + 1.25 * z)
+/** Up to here the scale is even. 98 of 100 people are inside, from 1.5 to 8.5. */
+const EDGE = 7 / 3
+const STEP = 1.5
+/**
+ * From a distance to the average person, in standard deviations, to a score. 5 is the average. Every point further
+ * out is rarer than the one before, and past 8.5 and below 1.5 the steps get smaller too, so 0 and 10 are never quite reached.
+ */
+export function scale(z: number) {
+  const far = Math.abs(z)
+  const points = far <= EDGE ? far * STEP : EDGE * STEP + (5 - EDGE * STEP) * (1 - Math.exp((-(far - EDGE) * STEP) / (5 - EDGE * STEP)))
+  return 5 + Math.sign(z) * points
+}
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
-const weighted = (parts: [number | undefined, number][]) => {
-  const used = parts.filter((part): part is [number, number] => part[0] !== undefined)
+type Part = [value: number | undefined, weight: number]
+const known = (parts: Part[]) => parts.filter((part): part is [number, number] => part[0] !== undefined)
+const weighted = (parts: Part[]) => {
+  const used = known(parts)
   return used.length ? used.reduce((sum, [value, weight]) => sum + value * weight, 0) / used.reduce((sum, [, weight]) => sum + weight, 0) : undefined
+}
+/**
+ * Joins distances from the average into one. Being ahead in several things at once is rarer than in one, so the sum is
+ * measured against its own spread. `link` is how much the parts go together anyway.
+ */
+export function blend(parts: Part[], link: number) {
+  const used = known(parts)
+  if (!used.length) return undefined
+  const [sum, squares] = [used.reduce((all, [, weight]) => all + weight, 0), used.reduce((all, [, weight]) => all + weight ** 2, 0)]
+  return used.reduce((all, [value, weight]) => all + value * weight, 0) / Math.sqrt((1 - link) * squares + link * sum ** 2)
 }
 const round = (value: number) => Math.round(value * 10) / 10
 
@@ -53,61 +75,99 @@ const round = (value: number) => Math.round(value * 10) / 10
 export const SHARP: Record<string, { sign: 1 | -1; menOnly?: boolean }> = {
   jawWidth: { sign: 1, menOnly: true }, faceToJaw: { sign: -1, menOnly: true }, jawAngle: { sign: -1 }, chinAhead: { sign: 1 }, neckAngle: { sign: -1 },
 }
+/** Says the same as another one in the list, so it would only count twice. */
+const TWICE = ['lowerShare', 'middleToLower', 'jawToTemples', 'noseShape', 'outerCorner', 'middleThird']
 /**
- * How far apart men and women are on a measurement, in standard deviations of a photo. Positive when it is larger in men.
- * Only from studies with adults: the Shiraz group was 16 to 18, an age when faces are still growing apart.
+ * How far apart men and women are on a measurement, in standard deviations. Positive when it is larger in men.
  * The skull is left out, because thick hair makes a head look larger and the face on it smaller, for men and women alike.
  */
-export const APART: Record<string, number> = Object.fromEntries(DEFINITIONS.flatMap(({ id, group, norm, source }) => {
-  if (!norm?.male || !norm.female || source === 'shiraz' || group === 'head') return []
+export const APART: Record<string, number> = Object.fromEntries(DEFINITIONS.flatMap(({ id, group, norm }) => {
+  if (!norm || group === 'head' || TWICE.includes(id)) return []
   const apart = (norm.male.mean - norm.female.mean) / Math.sqrt((norm.male.sd ** 2 + norm.female.sd ** 2) / 2)
-  // What is hard to read from a photo says less.
-  return Math.abs(apart) >= 0.3 ? [[id, apart / (PHOTO[id]?.[1] ?? 1.2)]] : []
+  return Math.abs(apart) >= 0.6 ? [[id, apart]] : []
 }))
 
 /** How one measurement pulls on angularity or dimorphism: positive is sharper, or more typical of the group. */
 export function pull(pillar: 'angularity' | 'dimorphism', id: string, z: number, reference: Reference) {
   // One misplaced point should not decide a whole pillar.
-  const safe = clamp(z, -2.5, 2.5)
+  const safe = clamp(z, -2, 2)
   if (pillar === 'angularity') { const part = SHARP[id]; return part && (reference === 'male' || !part.menOnly) ? safe * part.sign : undefined }
   return APART[id] === undefined ? undefined : safe * Math.sign(APART[id]) * (reference === 'male' ? 1 : -1)
 }
 
-/** Many small signs in the same direction are rarer than one, so the total is measured against its own spread. */
+/** Parts of the same face go together a little, measured on the faces behind the averages. */
+const LINK = { angularity: 0.1, dimorphism: 0.15, features: 0.05, overall: 0.05 }
 function combine(pillar: 'angularity' | 'dimorphism', items: Scored[], reference: Reference) {
-  const parts = items.flatMap(({ id, z }) => {
+  const parts = items.flatMap(({ id, z }): Part[] => {
     const value = z === undefined ? undefined : pull(pillar, id, z, reference)
-    return value === undefined ? [] : [{ value, weight: pillar === 'dimorphism' ? Math.abs(APART[id]) : 1 }]
+    return value === undefined ? [] : [[value, pillar === 'dimorphism' ? Math.abs(APART[id]) : 1]]
   })
-  if (parts.length < 2) return undefined
-  const [sum, squares] = [parts.reduce((all, { weight }) => all + weight, 0), parts.reduce((all, { weight }) => all + weight ** 2, 0)]
-  return scale(parts.reduce((all, { value, weight }) => all + value * weight, 0) / Math.sqrt((1 - TOGETHER) * squares + TOGETHER * sum ** 2))
+  return parts.length < 2 ? undefined : blend(parts, LINK[pillar])
 }
 
-/** No study gives an average for these three, so the scales were set by looking at about 30 test photos. */
-const HAIR = [6.5, 6, 4.5, 3.5, 2.5, 2, 2]
-/** 0% is clear skin, 1% a few spots, 4% clear acne. A photo can't show more than clear, so 7.5 is the most. */
-export const skinScale = (marks: number) => clamp(7.5 - 1.85 * Math.log(1 + (marks * 100) / 0.35), 1, 7.5)
-export const symmetryScale = (percent: number) => clamp(5 - 2 * Math.log2(Math.max(percent, 0.1) / 0.9), 1, 9)
+/** Set by looking at test photos. A full hairline is common, so it adds little, and clear loss takes more away. */
+const HAIR = [0.8, 0.5, -0.5, -1.1, -1.7, -2.1, -2.2]
+/** 0% is clear skin, 0.3% a few spots, 4% clear acne. A photo can't show more than clear. Set on the skin of the faces behind the averages. */
+export const skinAt = (marks: number) => Math.max(-2.8, 1.2 - 1.2 * Math.log(1 + (marks * 100) / 0.15))
+/** The faces behind the averages differ by 0.35% between left and right, and ordinary photos a little more. */
+export const symmetryAt = (percent: number) => clamp(-Math.log2(Math.max(percent, 0.05) / 0.38) / 0.75, -2.8, 2.5)
+
+/**
+ * Average and spread of the raw harmony of the people behind the averages. They were photographed in a studio, and an
+ * ordinary photo is a little less exact, so a little less is still ordinary. Matches can't go above 100, so there is less room above the average than below it.
+ */
+const NORMAL = { front: [85.8, 5.6, 4], side: [86.4, 7, 4.2], both: [86, 5, 3.4] } as const
+/** Every value exactly at the average is no real face, so harmony ends here. */
+const MOST = 2.4
 
 /** Jaw values that say the same as the sharp ones, seen from another side. */
 const SHARP_TOO: Record<string, 1 | -1> = { jawToEyes: 1, lowerToJaw: -1 }
-/** A jaw that is sharper than average is no flaw, so it costs half as much harmony as a softer one. */
+/** What is sharper than average, or clearly more typical of men or women, is no flaw. It costs half as much harmony. */
 function fit({ id, z, score }: Scored, reference: Reference) {
-  const sign = SHARP[id] && (reference === 'male' || !SHARP[id].menOnly) ? SHARP[id].sign : reference === 'male' ? SHARP_TOO[id] : undefined
-  return sign && z !== undefined && z * sign > 0 ? matchFor(z / 2) : score!
+  if (z === undefined) return score!
+  const jaw = SHARP[id] && (reference === 'male' || !SHARP[id].menOnly) ? SHARP[id].sign : reference === 'male' ? SHARP_TOO[id] : undefined
+  const typical = Math.abs(APART[id] ?? 0) >= 0.8 ? Math.sign(APART[id]) * (reference === 'male' ? 1 : -1) : undefined
+  return [jaw, typical].some((sign) => sign && z * sign > 0) ? matchFor(z / 2) : score!
 }
-/** Hair hides the skull, so the head counts half as much as the parts that can be seen. */
-const shapeOf = (items: Scored[], view: View, reference: Reference) => weighted(GROUPS.map(({ id }) => {
-  const scores = items.filter((item) => item.view === view && item.group === id && item.score !== undefined).map((item) => fit(item, reference))
-  return [scores.length ? average(scores) : undefined, id === 'head' ? 0.5 : 1]
-}))
 
-/** Bends the mean toward the weakest pillar, the way one weak spot stands out in a face. */
-export function together(pillars: Partial<Record<Pillar, number>>) {
-  const used = PILLARS.flatMap(({ id, share }) => (pillars[id] === undefined ? [] : [{ value: Math.max(0.5, pillars[id]), share }]))
-  if (!used.length) return 0
-  return Math.exp(used.reduce((sum, { value, share }) => sum + share * Math.log(value), 0) / used.reduce((sum, { share }) => sum + share, 0))
+/** The points a measurement needs. Left and right count as one. */
+const POINTS: Record<string, string[]> = Object.fromEntries(DEFINITIONS.map(({ id, lines }) => [id, [...new Set(lines.flat().map((point) => point.replace(/[LR]$/, '')))]]))
+/** The most one point can take away from the match of a photo, out of 100. */
+const ONE_POINT = 2
+
+type Shape = { value?: number; /** The point that takes away the most, and how much of the match. */ worst?: string; cost: number }
+/** Hair hides the skull, so the head counts half as much as the parts that can be seen. */
+export function shapeOf(items: Scored[], view: View, reference: Reference): Shape {
+  const used = items.filter((item) => item.view === view && item.score !== undefined).map((item) => ({ id: item.id, group: item.group, match: fit(item, reference) }))
+  const match = (list: typeof used) => weighted(GROUPS.map(({ id }) => {
+    const scores = list.filter((item) => item.group === id).map((item) => item.match)
+    return [scores.length ? average(scores) : undefined, id === 'head' ? 0.5 : 1]
+  }))
+  const all = match(used)
+  if (all === undefined) return { cost: 0 }
+  // One point can be part of six measurements. If it sits wrong, all six are wrong for the same reason, so what it
+  // costs is only counted once: the photo is also looked at without that point.
+  let [best, worst] = [all, undefined as string | undefined]
+  for (const point of new Set(used.flatMap(({ id }) => POINTS[id]))) {
+    const rest = used.filter(({ id }) => !POINTS[id].includes(point))
+    const value = rest.length >= used.length / 2 ? match(rest)! : 0
+    if (value > best) { best = value; worst = point }
+  }
+  return { value: Math.max(all, best - ONE_POINT), worst, cost: best - all }
+}
+
+/** The two values that shrink together when the head is not fully sideways. */
+const NOSE_DEPTH = ['noseDepth', 'wingDepth']
+export const isTurned = (items: Scored[]) => { const nose = items.filter(({ id, z }) => NOSE_DEPTH.includes(id) && z !== undefined); return nose.length === 2 && nose.every(({ z }) => z! < -1.6) }
+
+/** What looks wrong in a photo: a point that ruins several values on its own, or a head that is not sideways. */
+export type Doubt = { view: View; point: string } | { view: 'side'; turned: true }
+export function doubts(items: Scored[], reference: Reference): Doubt[] {
+  const points = (['front', 'side'] as const).flatMap((view): Doubt[] => {
+    const { worst, cost } = shapeOf(items, view, reference)
+    return worst && cost > 9 ? [{ view, point: worst }] : []
+  })
+  return isTurned(items) ? [...points.filter(({ view }) => view === 'front'), { view: 'side', turned: true }] : points
 }
 
 /** Share of a bell curve below `z`, 0 to 1. */
@@ -117,46 +177,66 @@ function below(z: number) {
   return z > 0 ? 1 - tail : tail
 }
 
+/** Everything as a distance from the average person. */
 function exact(items: Scored[], reference: Reference, { marks, hair, asymmetry }: Extras) {
-  const raw = { front: shapeOf(items, 'front', reference), side: shapeOf(items, 'side', reference) }
-  const both = weighted([[raw.front, VIEW_SHARE.front], [raw.side, VIEW_SHARE.side]])
-  const place = (value: number | undefined, [mean, sd]: readonly [number, number]) => (value === undefined ? undefined : scale((value - mean) / sd))
+  const raw = { front: shapeOf(items, 'front', reference).value, side: shapeOf(items, 'side', reference).value }
+  const place = (value: number | undefined, [mean, under, over]: readonly [number, number, number]) => (value === undefined ? undefined : Math.min(MOST, (value - mean) / (value < mean ? under : over)))
+  const both = weighted([[raw.front, VIEW_SHARE.front], [raw.side, isTurned(items) ? TURNED_SHARE : VIEW_SHARE.side]])
   const views = { front: place(raw.front, NORMAL.front), side: place(raw.side, NORMAL.side) }
   const features = {
-    skin: marks === undefined ? undefined : skinScale(marks),
+    skin: marks === undefined ? undefined : skinAt(marks),
     hair: hair === undefined || reference === 'female' ? undefined : HAIR[Math.min(hair, NORWOOD.length - 1)],
-    symmetry: asymmetry === undefined ? undefined : symmetryScale(asymmetry),
+    symmetry: asymmetry === undefined ? undefined : symmetryAt(asymmetry),
   }
   const pillars: Partial<Record<Pillar, number>> = {
     harmony: raw.front !== undefined && raw.side !== undefined ? place(both, NORMAL.both) : views.front ?? views.side,
-    features: weighted([[features.skin, FEATURE_SHARE.skin], [features.hair, FEATURE_SHARE.hair], [features.symmetry, FEATURE_SHARE.symmetry]]),
+    features: blend([[features.skin, FEATURE_SHARE.skin], [features.hair, FEATURE_SHARE.hair], [features.symmetry, FEATURE_SHARE.symmetry]], LINK.features),
     angularity: combine('angularity', items, reference),
     dimorphism: combine('dimorphism', items, reference),
   }
-  return { views, features, pillars, overall: together(pillars) }
+  return { views, features, pillars, overall: overallOf(pillars, reference) }
+}
+/** Average and spread of the joined pillars, among the people behind the averages. */
+const JOINED = [0.15, 0.87] as const
+const overallOf = (pillars: Partial<Record<Pillar, number>>, reference: Reference) => ((blend(PILLARS.map(({ id }) => [pillars[id], SHARES[reference][id]]), LINK.overall) ?? JOINED[0]) - JOINED[0]) / JOINED[1]
+
+/** The overall score for four pillar scores, for the example on the start page. */
+export function together(pillars: Partial<Record<Pillar, number>>, reference: Reference) {
+  return round(scale(overallOf(Object.fromEntries(Object.entries(pillars).map(([id, value]) => [id, unscale(value)])), reference)))
+}
+/** The way back from a score to a distance. */
+function unscale(score: number) {
+  const points = Math.min(4.98, Math.abs(score - 5))
+  const edge = EDGE * STEP
+  return Math.sign(score - 5) * (points <= edge ? points / STEP : EDGE - (Math.log(1 - (points - edge) / (5 - edge)) * (5 - edge)) / STEP)
 }
 
-const rounded = <K extends string>(values: Partial<Record<K, number>>) => Object.fromEntries(Object.entries(values).flatMap(([id, value]) => (value === undefined ? [] : [[id, round(value as number)]]))) as Partial<Record<K, number>>
+const scaled = <K extends string>(values: Partial<Record<K, number>>) => Object.fromEntries(Object.entries(values).flatMap(([id, value]) => (value === undefined ? [] : [[id, round(scale(value as number))]]))) as Partial<Record<K, number>>
 
 export function rate(items: Scored[], reference: Reference, extras: Extras = {}): Rating {
   const { views, features, pillars, overall } = exact(items, reference, extras)
   return {
-    overall: round(overall),
-    above: Math.round(clamp(below((overall - OVERALL[0]) / OVERALL[1]) * 100, 5, 95) / 5) * 5,
-    pillars: rounded(pillars),
-    views: rounded(views),
-    features: rounded(features),
+    overall: round(scale(overall)),
+    above: clamp(Math.round(below(overall) * 100), 1, 99),
+    pillars: scaled(pillars),
+    views: scaled(views),
+    features: scaled(features),
     groups: Object.fromEntries(GROUPS.flatMap(({ id }) => {
       const scores = items.filter((item) => item.group === id && item.score !== undefined).map((item) => item.score!)
       return scores.length ? [[id, Math.round(average(scores))]] : []
     })),
   }
 }
+/** "Top 8%" above the middle, "Higher than 30%" below it. */
+export const standing = ({ above }: Pick<Rating, 'above'>) => {
+  const top = 100 - above
+  return above >= 50 ? `Top ${top >= 10 ? Math.round(top / 5) * 5 : top}%` : `Higher than ${Math.max(above >= 10 ? Math.round(above / 5) * 5 : above, 1)}% of people`
+}
 
 /** Rates saved values again, so old and new results are always scored the same way. */
-export function rateSaved(readings: Record<string, number>, reference: Reference, extras: Extras = {}): Rating {
+export function rateSaved(readings: Record<string, number>, reference: Reference, extras: Extras = {}, background?: Background): Rating {
   return rate(DEFINITIONS.flatMap(({ id, view, group, norm, limits }) => {
-    const [value, own] = [readings[id], normFor({ id, norm }, reference)]
+    const [value, own] = [readings[id], normFor({ id, norm }, reference, background)]
     if (value === undefined || !own || (limits && (value < limits.low || value > limits.high))) return []
     const z = (value - own.mean) / own.sd
     return [{ id, view, group, z, score: matchFor(z) }]
@@ -164,13 +244,13 @@ export function rateSaved(readings: Record<string, number>, reference: Reference
 }
 
 /** What an ordinary measurement scores, close to the raw harmony of an ordinary face. */
-const ORDINARY = 82
+const ORDINARY = NORMAL.both[0]
 export type Impact = { item: Measured; points: number }
 
 /** What each measurement adds to or takes from the overall score, next to an ordinary value for it. */
 export function impacts(measured: Measured[], reference: Reference, extras: Extras = {}): Impact[] {
   const used = measured.filter((item) => item.score !== undefined)
-  const { overall } = exact(used, reference, extras)
-  return used.map((item) => ({ item, points: overall - exact(used.map((other) => (other === item ? { ...item, z: 0, score: ORDINARY } : other)), reference, extras).overall }))
+  const overall = scale(exact(used, reference, extras).overall)
+  return used.map((item) => ({ item, points: overall - scale(exact(used.map((other) => (other === item ? { ...item, z: 0, score: ORDINARY } : other)), reference, extras).overall) }))
     .sort((a, b) => b.points - a.points)
 }

@@ -4,7 +4,7 @@ import { combined, rateBody } from '../face/body'
 import { Cover } from '../components/Cover'
 import { PillarRows } from '../components/PillarRows'
 import { GROUPS, type Reference } from '../face/measure'
-import { PILLARS, type Pillar } from '../face/pillars'
+import { PILLARS, standing, type Pillar } from '../face/pillars'
 import { Waiting } from './Waiting'
 
 type Props = { list: Celebrity[]; id?: string; owner: boolean; onOpen: (id?: string) => void; onStart: () => void; onChanged: () => void; onCheck: (sent: Submission) => void }
@@ -100,8 +100,8 @@ function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; ow
         <div className="star-text">
           <h1>{star.name}</h1>
           {star.known_for && <p className="lead">{star.known_for}</p>}
-          <p className="score"><strong>{rating.overall.toFixed(1)}</strong><span>out of 10, higher than about {rating.above}% of people</span></p>
-          <PillarRows pillars={rating.pillars} />
+          <p className="score"><strong>{rating.overall.toFixed(1)}</strong><span>out of 10, {standing(rating).replace(/^H/, 'h')}</span></p>
+          <PillarRows pillars={rating.pillars} reference={star.reference} />
           {total !== undefined && <p className="both">With height and build <b>{total.toFixed(1)}</b> {body.height} cm</p>}
           <p className="both">Front harmony <b>{rating.views.front?.toFixed(1) ?? 'n/a'}</b> Side harmony <b>{rating.views.side?.toFixed(1) ?? 'n/a'}</b></p>
         </div>

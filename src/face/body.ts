@@ -22,7 +22,7 @@ const inRange = (value: number, { best, from, to, below, above }: Range) => clam
 
 /** Taller men are preferred up to about two spreads above average, and then it levels off. For women height hardly matters. */
 const heightScore = (height: number, reference: Reference) => (reference === 'male'
-  ? clamp(5 + 1.25 * Math.min(2.2, (height - 175.3) / 7.5), 1.5, 7.75)
+  ? clamp(5 + 1.5 * Math.min(2.2, (height - 175.3) / 7.5), 1.2, 8.3)
   : clamp(6.5 - 0.8 * ((height - 167) / 9) ** 2, 3, 6.5))
 
 export function rateBody({ height, weight, fat }: Body, reference: Reference): BodyRating {

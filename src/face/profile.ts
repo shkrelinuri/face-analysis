@@ -206,7 +206,7 @@ export function readProfile(mask: PersonMask, known?: Facing, seen?: Points): Pr
   })
   if (seen && known) {
     const [view, points] = known === 'right' ? [mask, seen] : [flipped(), across(seen)]
-    const joined = join(readFacingRight(view), points)
+    const joined = join(readFacingRight(view), points, view)
     return { points: known === 'right' ? joined : across(joined), facing: known }
   }
   const right = known === 'left' ? null : readFacingRight(mask)
@@ -218,21 +218,54 @@ export function readProfile(mask: PersonMask, known?: Facing, seen?: Points): Pr
 
 const INSIDE = ['alar', 'gonion', 'tragus']
 const SKULL = ['crown', 'occiput', 'nape']
+const NOSE = ['noseTip', 'columella']
+/** How far outline and network may be apart, as a share of the face height. The nose tip is the easiest to see. */
+const EXACT: Record<string, number> = { noseTip: 0.035, columella: 0.04, dorsum: 0.04 }
+
+/** How far the skin still goes on in front of a point, where the outline of the person is no help. */
+function edgeAhead({ image, width, height }: PersonMask, from: Point, front: Point, face: number) {
+  if (!image) return 0
+  const up = { x: front.y, y: -front.x }
+  const color = (ahead: number) => {
+    const sum = [0, 0, 0]
+    for (const aside of [-0.012, -0.006, 0, 0.006, 0.012]) for (const more of [-0.008, 0, 0.008]) {
+      const spot = add(add(from, front, (ahead + more) * face), up, aside * face)
+      const [x, y] = [Math.round(Math.max(0, Math.min(width - 1, spot.x))), Math.round(Math.max(0, Math.min(height - 1, spot.y)))]
+      for (let channel = 0; channel < 3; channel += 1) sum[channel] += image[(y * width + x) * 4 + channel] / 15
+    }
+    return sum
+  }
+  let [best, most] = [0, 24]
+  for (let ahead = -0.01; ahead <= 0.2; ahead += 0.005) {
+    const [inner, outer] = [color(ahead - 0.014), color(ahead + 0.014)]
+    // The first clear edge counts more than one further out in the background.
+    const change = Math.hypot(inner[0] - outer[0], inner[1] - outer[1], inner[2] - outer[2]) * (1 - Math.max(0, ahead) * 2)
+    if (change > most) { most = change; best = ahead }
+  }
+  return best * face
+}
 
 /** Takes each point from the outline when the network agrees with it, and from the network when not. Both look right. */
-function join(outline: Reading | null, seen: Points): Points {
+function join(outline: Reading | null, seen: Points, mask: PersonMask): Points {
   const face = size(minus(seen.nasion, seen.menton))
   const far = (id: string) => size(minus(outline!.points[id], seen[id])) / face
+  // Straight out from the line between nose bridge and chin. The face looks to the right here.
+  const front = { x: (seen.menton.y - seen.nasion.y) / face, y: (seen.nasion.x - seen.menton.x) / face }
   const points: Points = {}
   for (const id of Object.keys(seen)) {
     if (SKULL.includes(id)) continue
     points[id] = seen[id]
     if (!outline?.points[id] || INSIDE.includes(id)) continue
-    if (far(id) < 0.09) { points[id] = outline.points[id]; continue }
-    // Another point was meant, but the outline itself is still the most exact line in the photo.
+    // The network looks at a square that ends just in front of the face, so it sees a long nose too short.
+    const ahead = NOSE.includes(id) && (outline.points[id].x - seen[id].x) * front.x + (outline.points[id].y - seen[id].y) * front.y > 0 && far(id) < 0.3
+    if (ahead || far(id) < (EXACT[id] ?? 0.06)) { points[id] = outline.points[id]; continue }
+    // Another point was meant, but the outline itself is still the most exact line in the photo. When it runs
+    // far from what the network saw, it has cut a piece off, most often the nose tip in front of a busy wall.
     const nearest = outline.path.reduce((best, point) => (size(minus(point, seen[id])) < size(minus(best, seen[id])) ? point : best))
-    if (size(minus(nearest, seen[id])) < face * 0.05) points[id] = nearest
+    if (size(minus(nearest, seen[id])) < face * 0.025) points[id] = nearest
   }
+  const tip = points.noseTip
+  if (tip.x === seen.noseTip.x && tip.y === seen.noseTip.y) points.noseTip = add(tip, front, edgeAhead(mask, tip, front, face))
   const { nasion, noseTip } = points
   // Where the skull is, compared with the ear. The unit is the distance from nose bridge to chin.
   const { forward, up } = headFrame({ tragus: points.tragus, nasion, menton: points.menton, noseTip, throat: points.throat })

@@ -12,10 +12,11 @@ import { Commons, type Credit } from './components/Commons'
 import { PointStep } from './components/PointStep'
 import { Result } from './components/Result'
 import { measure, type Point, type Points, type Reference, type View } from './face/measure'
-import { rate } from './face/pillars'
+import { doubts, rate } from './face/pillars'
 import type { Facing } from './face/profile'
+import { BACKGROUNDS, type Background } from './face/averages'
 import type { Body } from './face/body'
-import { FRONT_POINTS, SIDE_POINTS, frontPoints } from './face/points'
+import { FRONT_POINTS, SIDE_POINTS, frontPoints, wholePoint } from './face/points'
 import { hairStage, type SideHair } from './face/hair'
 import { straightener } from './face/straight'
 import { Celebrities } from './pages/Celebrities'
@@ -49,7 +50,7 @@ type Side = Photo & { crop: Box; points: Points; found: Points; hidden: string[]
 type Front = Side & { result: FrontResult; file?: File; /** Camera distance in centimeters, when known. */ distance?: number; /** The distance as the phone wrote it into the photo. */ read?: number }
 type SidePhoto = Side & { hair?: SideHair; turned?: boolean; facing?: Facing }
 /** What a refresh brings back, apart from the two pictures. */
-type Work = { step: Step; reference: Reference; adult: boolean; hair?: number | null; opened?: string; stored: boolean; saved?: SavedAs; label: string; body?: Body; front: Front | null; side: SidePhoto | null }
+type Work = { step: Step; reference: Reference; adult: boolean; hair?: number | null; opened?: string; stored: boolean; saved?: SavedAs; label: string; body?: Body; background?: Background; front: Front | null; side: SidePhoto | null }
 
 const INFO = { front: FRONT_POINTS, side: SIDE_POINTS }
 /** The model only knows roughly where these are, or hair hides them. */
@@ -71,6 +72,7 @@ function initialTheme(): Theme {
   return 'system'
 }
 
+const TURNED = 'The head looks not fully sideways, so the side counts less in the score. A photo at exactly 90 degrees, with only one eye showing, works best.'
 /** The gap between the lips, compared with the width of the mouth. */
 const lipsApart = ({ landmarks: at, width, height }: FrontResult) => ((at[14].y - at[13].y) * height) / Math.hypot((at[291].x - at[61].x) * width, (at[291].y - at[61].y) * height) > 0.05
 
@@ -138,6 +140,7 @@ export default function App() {
   const [saved, setSaved] = useState<SavedAs>()
   const [label, setLabel] = useState('')
   const [body, setBody] = useState<Body>({})
+  const [background, setBackground] = useState<Background | undefined>()
   /** A visitor's report that the owner is checking. */
   const [checking, setChecking] = useState<Submission>()
   /** Chosen for this one report, instead of what the profile says. */
@@ -191,6 +194,7 @@ export default function App() {
         setSaved(work.saved)
         setLabel(work.label ?? '')
         setBody(work.body ?? {})
+        setBackground(work.background)
         // The address only says that photos are being measured, not at which step.
         if (first && second) setStep((now) => (now === 'photos' ? work.step : now))
       }
@@ -204,10 +208,10 @@ export default function App() {
     if (!awake || returned || (!front && !side)) return undefined
     const timer = window.setTimeout(() => {
       const bare = <T extends Side>(photo: T | null) => photo && { ...photo, url: '', blob: undefined, file: undefined }
-      void keep('work', { step: last.current, reference, adult, hair, opened, stored, saved, label, body, front: bare(front), side: bare(side) } satisfies Work)
+      void keep('work', { step: last.current, reference, adult, hair, opened, stored, saved, label, body, background, front: bare(front), side: bare(side) } satisfies Work)
     }, 200)
     return () => window.clearTimeout(timer)
-  }, [awake, step, front, side, reference, adult, hair, opened, stored, saved, label, body])
+  }, [awake, step, front, side, reference, adult, hair, opened, stored, saved, label, body, background])
   // The pictures only change when a new one is added, so they are kept apart from the points.
   const keepPhoto = (name: View, blob?: Blob) => { if (blob) void blob.arrayBuffer().then((data) => keep(name, { data, type: blob.type } satisfies KeptPhoto)) }
   useEffect(() => { if (awake) keepPhoto('front', front?.blob) }, [awake, front?.blob])
@@ -308,6 +312,7 @@ export default function App() {
     setSaved({ id: scan.id, photos: scan.photos })
     setLabel(scan.label)
     setBody(scan.body)
+    setBackground(scan.background)
     // Reports from before the skin was read in a new way are brought up to date.
     setStored(scan.spots !== null)
     go('report')
@@ -316,6 +321,7 @@ export default function App() {
     await show(await openSubmission(sent))
     setOpened(sent.name)
     setBody(sent.body)
+    setBackground(undefined)
     setKeepThis(false)
     setChecking(sent)
     go('report')
@@ -344,12 +350,12 @@ export default function App() {
     // Measured with the head level. The photo and its points stay as they are.
     const straight = straightener(result.landmarks, result.width, result.height, front.distance)
     const level = (points: Points) => straight?.apply(points) ?? points
-    const measured = [...measure('front', level(front.points), reference, readings.map(level), unsure('front', front)), ...measure('side', side.points, reference, [], unsure('side', side))]
+    const measured = [...measure('front', level(front.points), reference, readings.map(level), unsure('front', front), background), ...measure('side', side.points, reference, [], unsure('side', side), background)]
     const seen = hairStage(result.hair, side.hair)
     const stage = hair === undefined ? seen.stage : hair
     const extras = { marks: result.skin?.marks, hair: reference === 'male' && stage !== null ? stage : undefined, asymmetry: result.asymmetry }
-    return { measured, seen, stage, extras, rating: rate(measured, reference, extras) }
-  }, [front, side, complete, reference, hair])
+    return { measured, seen, stage, extras, rating: rate(measured, reference, extras), doubts: doubts(measured, reference) }
+  }, [front, side, complete, reference, hair, background])
   // Every change makes a new outcome, so an older save never marks a newer report as saved.
   const now = useRef(outcome)
   now.current = outcome
@@ -361,7 +367,7 @@ export default function App() {
     setSaving(true)
     setSaveProblem('')
     try {
-      const at = await saveScan(outcome.rating, outcome.measured, outcome.extras, body, { reference, hair, front, side }, { photos: account.settings?.keep !== 'numbers', label, saved })
+      const at = await saveScan(outcome.rating, outcome.measured, outcome.extras, body, { reference, background, hair, front, side }, { photos: account.settings?.keep !== 'numbers', label, saved })
       setSaved(at)
       if (at.photos && !account.settings?.picture) void account.change({ picture: at.id }).catch(() => {})
       if (now.current === outcome && bodyNow.current === body) setStored(true)
@@ -411,6 +417,8 @@ export default function App() {
   const steps: [Step, string, boolean][] = [['photos', 'Photos', true], ['front', 'Front points', Boolean(front && side && adult)], ['side', 'Side points', Boolean(front && side && adult)], ['report', 'Report', complete && adult]]
   const inFlow = steps.some(([id]) => id === step)
 
+  const doubtful = (view: View) => (outcome?.doubts ?? []).filter((item) => item.view === view).map((item) => ('turned' in item ? TURNED
+    : `Check the ${wholePoint(item.point, view).name}. Several values look unusual because of this one point. If it sits right, leave it.`))
   const pointStep = (view: View) => {
     const photo = view === 'front' ? front : side
     if (!photo) return null
@@ -425,7 +433,7 @@ export default function App() {
         focus={focus}
         onSeen={(ids) => update(view, (value) => ({ ...value, seen: [...value.seen, ...ids] }))}
         sample={demo?.[reference][view]}
-        warnings={view === 'front' ? (front ? warnings(front) : []) : side?.turned ? ['The head is not fully sideways, so the side values will be off. A photo at exactly 90 degrees works best.'] : []}
+        warnings={[...(view === 'front' ? (front ? warnings(front) : []) : side?.turned ? [TURNED] : []), ...doubtful(view)].filter((text, index, all) => all.indexOf(text) === index)}
         next={view === 'front' ? 'Next, the side points' : 'Show my report'}
         onChange={(id, point: Point) => update(view, (value) => ({ ...value, points: { ...value.points, [id]: point } }))}
         onHidden={(id, hidden) => update(view, (value) => ({ ...value, hidden: hidden ? [...value.hidden, id] : value.hidden.filter((other) => other !== id) }))}
@@ -486,6 +494,13 @@ export default function App() {
                 <label><input type="radio" name="reference" checked={reference === 'male'} onChange={() => setReference('male')} />Men</label>
                 <label><input type="radio" name="reference" checked={reference === 'female'} onChange={() => setReference('female')} />Women</label>
               </fieldset>
+              <label className="pick origin">Background, optional
+                <select value={background ?? ''} onChange={(event) => setBackground((event.target.value || undefined) as Background | undefined)}>
+                  <option value="">Not set, the same for everyone</option>
+                  {BACKGROUNDS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </label>
+              <p className="small">It only moves the few averages that differ, such as nose and lips, and only halfway. It never adds or takes points by itself. It is saved with your report and nowhere else.</p>
               <label className="tick-row"><input type="checkbox" checked={adult} onChange={(event) => setAdult(event.target.checked)} />The person in the photos is 18 or older and agrees to this.</label>
               {account.canSave && account.settings && <label className="tick-row"><input type="checkbox" checked={wants} onChange={(event) => setKeepThis(event.target.checked)} /><span>Save this report to my profile{account.settings.keep === 'numbers' ? ', numbers only' : ', with both photos'}. <button type="button" className="text" onClick={(event) => { event.preventDefault(); go('profile', 'settings') }}>Change</button></span></label>}
               <div className="row dock">
@@ -555,7 +570,10 @@ export default function App() {
               opened={opened}
               extras={outcome.extras}
               account={account}
-              report={{ reference, hair, front, side }}
+              report={{ reference, background, hair, front, side }}
+              background={background}
+              onBackground={(next) => { setStored(false); setSaveProblem(''); setBackground(next) }}
+              doubts={outcome.doubts}
               body={body}
               onBody={(next) => { setStored(false); setSaveProblem(''); setBody(next) }}
               stars={stars}

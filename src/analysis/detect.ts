@@ -246,32 +246,81 @@ async function findExtras(image: HTMLImageElement, landmarks: Point[]): Promise<
     break
   }
 
-  // Measure the person from the middle line outward and keep the narrowest row. A strong neck starts beside
-  // the jaw and only gets wider below the chin, so start a little above it when the photo shows the neck.
-  const below = { x: chin.x - up.x * face * 0.12, y: chin.y - up.y * face * 0.12 }
-  const showsNeck = below.y < height && sample(person, below.x, below.y) >= 0.5
+  // Measure the person from the middle line outward, always between the chin and the shoulders. Higher up the
+  // jaw is wider than the neck. The narrowest height counts, taken over a few rows so one stray lock does not decide.
   const mean = Math.hypot(right.x - left.x, right.y - left.y)
-  let narrowest = mean * 1.02
-  for (let distance = face * (showsNeck ? -0.2 : 0.06); distance < face * 0.45; distance += step) {
+  type Row = { center: Point; distance: number; collar: boolean; reach: [number, number]; hidden: [boolean, boolean] }
+  const rows: Row[] = []
+  const jaw = Math.hypot(at(288).x - at(58).x, at(288).y - at(58).y)
+  const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+  /** Average color of a small patch, in the photo's own coordinates. */
+  const colorAt = (x: number, y: number) => {
+    const [column, row] = [Math.round((x - area[0]) * scale), Math.round((y - area[1]) * scale)]
+    const sum = [0, 0, 0, 0]
+    for (let dy = -2; dy <= 2; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+      const [px, py] = [column + dx, row + dy]
+      if (px < 0 || py < 0 || px >= pixels.width || py >= pixels.height) continue
+      const index = (py * pixels.width + px) * 4
+      for (let channel = 0; channel < 3; channel += 1) sum[channel] += pixels.data[index + channel]
+      sum[3] += 1
+    }
+    return sum.slice(0, 3).map((value) => value / (sum[3] || 1))
+  }
+  const apart = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+  /** The clearest color edge between the middle of the neck and `limit`. */
+  const skinEnd = (center: Point, direction: number, limit: number) => {
+    const color = (far: number) => colorAt(center.x + across.x * far * direction, center.y + across.y * far * direction)
+    const edges: { far: number; change: number }[] = []
+    for (let far = jaw * 0.3; far < limit; far += step) edges.push({ far, change: apart(color(far - jaw * 0.018), color(far + jaw * 0.018)) })
+    const most = Math.max(0, ...edges.map(({ change }) => change))
+    if (most < 30) return 0
+    // From the middle outward the first clear edge is the skin. The edge of the collar behind it is often stronger.
+    const first = edges.findIndex(({ change }) => change > Math.max(28, most * 0.4))
+    let best = first
+    while (best + 1 < edges.length && edges[best + 1].change >= edges[best].change) best += 1
+    return edges[best].far
+  }
+  for (let distance = face * 0.01; distance < face * 0.34; distance += step * 2) {
     const center = { x: chin.x - up.x * distance, y: chin.y - up.y * distance }
     if (center.y >= height || sample(person, center.x, center.y) < 0.5) break
-    const reach = (direction: number) => {
-      let far = 0
-      while (far < mean) {
-        far += step
+    const look = (direction: number): [number, boolean] => {
+      for (let far = step; far < mean; far += step) {
         const spot = { x: center.x + across.x * far * direction, y: center.y + across.y * far * direction }
-        // Long hair beside the neck is not neck.
-        if (sample(person, spot.x, spot.y) < 0.5 || sample(hair, spot.x, spot.y) > 0.5) break
+        // Long hair beside the neck is not neck, and may cover part of it.
+        if (sample(hair, spot.x, spot.y) > 0.5) return [far, true]
+        if (sample(person, spot.x, spot.y) < 0.5) return [far, false]
       }
-      return far
+      return [mean, false]
     }
-    const [one, two] = [reach(-1), reach(1)]
-    if (one + two < narrowest && one > mean * 0.15 && two > mean * 0.15) {
-      narrowest = one + two
-      const edges = [one * -1, two].map((far) => ({ x: center.x + across.x * far, y: center.y + across.y * far })).sort((a, b) => a.x - b.x)
-      extras.neckL = edges[0]
-      extras.neckR = edges[1]
-    }
+    const outline = [look(-1), look(1)]
+    // A collar belongs to the outline too. When that is wider than a neck can be, look for where the skin ends.
+    const collar = outline[0][0] + outline[1][0] >= jaw * 1.12
+    const [one, two] = !collar ? outline : outline.map(([far, hidden], side): [number, boolean] => {
+      const end = skinEnd(center, side ? 1 : -1, Math.min(far, jaw * 0.75))
+      return end ? [end, false] : [far, hidden]
+    })
+    rows.push({ center, distance, collar, reach: [one[0], two[0]], hidden: [one[1], two[1]] })
+  }
+  const smooth = rows.slice(2, -2).map((row, index) => {
+    const near = rows.slice(index, index + 5)
+    const middle = (side: 0 | 1) => near.map(({ reach }) => reach[side]).sort((a, b) => a - b)[2]
+    return { ...row, reach: [middle(0), middle(1)] as [number, number] }
+  }).map((row) => {
+    // A side behind hair is taken from the other one.
+    const [one, two] = row.reach
+    if (row.hidden[0] && !row.hidden[1]) return { ...row, reach: [Math.max(one, two), two] as [number, number] }
+    if (row.hidden[1] && !row.hidden[0]) return { ...row, reach: [one, Math.max(one, two)] as [number, number] }
+    return row
+  }).filter(({ reach: [one, two], hidden }) => (!(hidden[0] && hidden[1]) || one + two > jaw * 0.72) && one > mean * 0.18 && two > mean * 0.18 && one + two < jaw * 1.3)
+  // Further down a collar closes in on the neck, so with one only the rows right below the chin count.
+  const bare = smooth.filter(({ collar }) => !collar)
+  const covered = smooth.filter(({ distance }) => distance < face * 0.13).sort((a, b) => a.reach[0] + a.reach[1] - b.reach[0] - b.reach[1])
+  const chosen = bare.length > 2 ? bare.reduce((best, row) => (row.reach[0] + row.reach[1] < best.reach[0] + best.reach[1] ? row : best)) : covered[covered.length >> 1]
+  if (chosen) {
+    const { center, reach } = chosen
+    const edges = [reach[0] * -1, reach[1]].map((far) => ({ x: center.x + across.x * far, y: center.y + across.y * far })).sort((a, b) => a.x - b.x)
+    extras.neckL = edges[0]
+    extras.neckR = edges[1]
   }
   return { extras, hair: readFrontHair((x, y) => sample(hair, x, y), brow, chin, mean) }
 }

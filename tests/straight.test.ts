@@ -24,7 +24,7 @@ function moved({ pitch = 0, yaw = 0, distance = 0 }) {
 }
 const values = (landmarks: Deep[], fix: boolean, distance?: number) => {
   const points = frontPoints(landmarks, WIDTH, HEIGHT)
-  return measure('front', fix ? straightener(landmarks, WIDTH, HEIGHT, distance)!.apply(points) : points, 'male').filter((item) => item.z !== undefined && item.id !== 'neckToFace')
+  return measure('front', fix ? straightener(landmarks, WIDTH, HEIGHT, distance)!.apply(points) : points, 'male').filter((item) => item.z !== undefined && item.id !== 'neckWidth')
 }
 const error = (landmarks: Deep[], fix: boolean, distance?: number) => {
   const right = values(face, fix)

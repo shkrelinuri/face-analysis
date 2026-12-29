@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import type { FrontResult } from '../analysis/detect'
+import { isBackground, type Background } from '../face/averages'
 import type { Body } from '../face/body'
 import type { SideHair } from '../face/hair'
 import type { Group, Measured, Points, Reference, View } from '../face/measure'
@@ -23,13 +24,14 @@ let client: Promise<SupabaseClient> | undefined
 const database = () => (client ??= import('@supabase/supabase-js').then(({ createClient }) => createClient(URL_!, KEY!, { auth: { flowType: 'pkce' } })))
 
 /** What a signed-in person has saved. The rating is worked out from the values when it is read. */
-export type Scan = { id: string; created_at: string; label: string; reference: Reference; readings: Record<string, number>; photos: boolean; rating: Rating; body: Body; /** Null in reports from before the skin was read in a new way. */ spots: number | null }
+export type Scan = { id: string; created_at: string; label: string; reference: Reference; readings: Record<string, number>; photos: boolean; rating: Rating; body: Body; /** Only in the person's own reports, and only when they picked one. */ background?: Background; /** Null in reports from before the skin was read in a new way. */ spots: number | null }
 type Kept = Photo & { points: Points; found: Points; hidden: string[]; seen: string[] }
 /** What people choose on their profile. `keep` is what happens with a finished report. */
 export type Settings = { name: string; picture: string | null; reference: Reference; keep: 'photos' | 'numbers' | 'ask' }
 const STANDARD: Settings = { name: '', picture: null, reference: 'male', keep: 'photos' }
 export type Report = {
   reference: Reference
+  background?: Background
   hair?: number | null
   front: Kept & { result: FrontResult; /** Camera distance in centimeters, when known. */ distance?: number }
   side: Kept & { hair?: SideHair; turned?: boolean; facing?: Facing }
@@ -43,7 +45,7 @@ export type Celebrity = {
 }
 /** Someone a visitor sent in. Only the owner can load these. */
 export type Submission = Pick<Celebrity, 'id' | 'name' | 'known_for' | 'reference' | 'readings' | 'cover_credit' | 'cover_source' | 'rating' | 'body'> & { created_at: string; has_cover: boolean }
-type Row = { readings: Record<string, number>; reference: Reference; spots: number | null; stage: number | null; asymmetry: number | null; height_cm: number | null; weight_kg: number | null; body_fat: number | null }
+type Row = { readings: Record<string, number>; reference: Reference; spots: number | null; stage: number | null; asymmetry: number | null; height_cm: number | null; weight_kg: number | null; body_fat: number | null; background?: string | null }
 
 const here = (mark: string) => `${window.location.origin}${window.location.pathname}?${mark}=1`
 /** Opened on the click itself, because browsers block windows that open later. */
@@ -148,8 +150,8 @@ const columns = (measured: Measured[], { marks, hair, asymmetry }: Extras, { hei
   readings: Object.fromEntries(measured.filter((item) => !item.unsure && Number.isFinite(item.value)).map((item) => [item.id, Math.round(item.value * 100_000) / 100_000])),
   spots: marks ?? null, stage: hair ?? null, asymmetry: asymmetry ?? null, height_cm: height ?? null, weight_kg: weight ?? null, body_fat: fat ?? null,
 })
-const rated = ({ readings, reference, spots, stage, asymmetry, height_cm, weight_kg, body_fat }: Row): { rating: Rating; body: Body } => ({
-  rating: rateSaved(readings, reference, { marks: spots ?? undefined, hair: stage ?? undefined, asymmetry: asymmetry ?? undefined }),
+const rated = ({ readings, reference, spots, stage, asymmetry, height_cm, weight_kg, body_fat, background }: Row): { rating: Rating; body: Body } => ({
+  rating: rateSaved(readings, reference, { marks: spots ?? undefined, hair: stage ?? undefined, asymmetry: asymmetry ?? undefined }, isBackground(background) ? background : undefined),
   body: { height: height_cm ?? undefined, weight: weight_kg ?? undefined, fat: body_fat ?? undefined },
 })
 const FILES = ['front.jpg', 'side.jpg', 'report.json'] as const
@@ -178,7 +180,7 @@ async function packReport(report: Report) {
   const result = { ...report.front.result, width: front.data.width, height: front.data.height, landmarks: small(report.front.result.landmarks), readings: report.front.result.readings.map(small) }
   const { file: _file, crop: _crop, ...frontData } = front.data as Kept & { file?: File; crop?: unknown }
   const { crop: _side, ...sideData } = side.data as Report['side'] & { crop?: unknown }
-  return { front: front.blob, side: side.blob, body: new Blob([JSON.stringify({ reference: report.reference, hair: report.hair, front: { ...frontData, result }, side: sideData })], { type: 'application/json' }) }
+  return { front: front.blob, side: side.blob, body: new Blob([JSON.stringify({ reference: report.reference, background: report.background, hair: report.hair, front: { ...frontData, result }, side: sideData })], { type: 'application/json' }) }
 }
 
 export type SavedAs = { id: string; photos: boolean }
@@ -190,7 +192,7 @@ export async function saveScan(rating: Rating, measured: Measured[], extras: Ext
   const db = await database()
   const who = await person()
   const files = db.storage.from('reports')
-  const row = { label: label.trim().slice(0, 60), reference: report.reference, overall: Math.round(rating.overall * 10), harmony: Math.round((rating.pillars.harmony ?? 0) * 10), groups: rating.groups, ...columns(measured, extras, body) }
+  const row = { label: label.trim().slice(0, 60), reference: report.reference, overall: Math.round(rating.overall * 10), harmony: Math.round((rating.pillars.harmony ?? 0) * 10), groups: rating.groups, background: report.background ?? null, ...columns(measured, extras, body) }
   if (saved) {
     const { data, error } = await db.from('scans').update(row).eq('id', saved.id).select('id')
     if (error) throw new Error('The report was not saved. Try again in a minute.')
@@ -227,10 +229,10 @@ export async function renameScan(id: string, label: string) {
   if (error || !data.length) throw new Error('The name was not changed. Try again in a minute.')
 }
 export async function loadScans(): Promise<Scan[]> {
-  const { data, error } = await (await database()).from('scans').select('id, created_at, label, reference, readings, photos, spots, stage, asymmetry, height_cm, weight_kg, body_fat').order('created_at', { ascending: false })
+  const { data, error } = await (await database()).from('scans').select('id, created_at, label, reference, readings, photos, spots, stage, asymmetry, height_cm, weight_kg, body_fat, background').order('created_at', { ascending: false })
   if (error) throw new Error('Your reports could not be loaded. Try again in a minute.')
   // The values are what counts. The scores are worked out again, so reports from before a scoring change still compare.
-  return (data as (Omit<Scan, 'rating' | 'body'> & Row)[]).map((row) => ({ ...row, ...rated(row) }))
+  return (data as (Omit<Scan, 'rating' | 'body' | 'background'> & Row)[]).map((row) => ({ ...row, ...rated(row), background: isBackground(row.background) ? row.background : undefined }))
 }
 const fetchFile = async (scan: string, file: (typeof FILES)[number]) => {
   const { data, error } = await (await database()).storage.from('reports').download(`${await person()}/${scan}/${file}`)
@@ -311,7 +313,7 @@ export async function updateCelebrity(id: string, measured: Measured[], extras: 
 
 /** Sends a report to the owner of the site. Works without an account. */
 export async function sendCelebrity(text: Pick<Celebrity, 'name' | 'known_for'>, measured: Measured[], extras: Extras, body: Body, report: Report, cover: Picture | undefined, trap: string) {
-  const { front, side, body: data } = await packReport({ ...report, front: { ...report.front, credit: undefined } as Report['front'], side: { ...report.side, credit: undefined } as Report['side'] })
+  const { front, side, body: data } = await packReport({ ...report, background: undefined, front: { ...report.front, credit: undefined } as Report['front'], side: { ...report.side, credit: undefined } as Report['side'] })
   const form = new FormData()
   form.set('data', JSON.stringify({ ...text, reference: report.reference, ...columns(measured, extras, body), cover_credit: cover?.credit.text, cover_source: cover?.credit.page }))
   form.set('front', front)

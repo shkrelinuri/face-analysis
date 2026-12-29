@@ -7,6 +7,9 @@ create function public.file(path text) returns text language sql as $$ select pu
 
 set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000000a';
 insert into scans (reference, overall, harmony, groups, readings, photos) values ('male', 60, 60, '{}', '{}', true) returning id as scan \gset
+select expect('a background is optional', (select (background is null)::text from scans where id = :'scan'), 'true');
+select expect('a person can pick one', try(format($$update scans set background = 'european' where id = %L$$, :'scan')), '1');
+select expect('a made-up background is refused', try(format($$update scans set background = 'x' where id = %L$$, :'scan')), 'refused');
 insert into scans (reference, overall, harmony, groups, readings) values ('male', 60, 60, '{}', '{}') returning id as plain \gset
 select expect('own report photo is saved', file('reports:' || :'a' || '/' || :'scan' || '/front.jpg'), '1');
 select expect('no photo next to a numbers-only result', file('reports:' || :'a' || '/' || :'plain' || '/front.jpg'), 'refused');
@@ -20,6 +23,7 @@ select expect('people cannot add celebrities', try(:star), 'refused');
 select expect('people cannot add celebrity photos', file('celebrities:x/front.jpg'), 'refused');
 
 set test.uid = '00000000-0000-0000-0000-00000000000b';
+select expect('other people see no background', (select count(background)::text from scans), '0');
 select expect('other people see no photos', (select count(*)::text from storage.objects), '0');
 select expect('other people cannot delete photos', try('delete from storage.objects'), '0');
 select expect('other people cannot use this result', file('reports:00000000-0000-0000-0000-00000000000b/' || :'scan' || '/side.jpg'), 'refused');

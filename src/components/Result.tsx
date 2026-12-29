@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { GROUPS, NORWOOD, SOURCES, type Group, type Measured, type Reference, type View } from '../face/measure'
-import { APART, PILLARS, impacts, pull, type Extras, type Pillar, type Rating } from '../face/pillars'
+import { APART, PILLARS, impacts, pull, rateSaved, standing, type Doubt, type Extras, type Pillar, type Rating } from '../face/pillars'
+import { wholePoint } from '../face/points'
 import { FREE_GROUPS, PRICE, accountsOn, addCelebrity, addWithCover, updateCelebrity, sendCelebrity, type Account, type Celebrity, type CelebrityText, type Report } from '../account/account'
 import { Compare, ofStar } from '../account/Compare'
+import { BACKGROUNDS, type Background } from '../face/averages'
 import type { Body } from '../face/body'
 import type { HairReading } from '../face/hair'
 import type { SkinStats } from '../face/skin'
@@ -31,6 +33,9 @@ type Props = {
   onHair: (stage: number | null | undefined) => void
   reference: Reference
   onReference: (reference: Reference) => void
+  background?: Background
+  onBackground: (background: Background | undefined) => void
+  doubts: Doubt[]
   onFix: (view: View, point: string) => void
   /** The name of a saved report that was opened again. */
   opened?: string
@@ -60,7 +65,7 @@ const CHANGE: Record<Pillar, string> = {
   dimorphism: 'Brows, hair and a beard change how masculine or feminine a face reads, and so does a stronger neck. The bone under them stays the same.',
 }
 
-export function Result({ rating, measured, extras, photos, asymmetry, skin, hair, onHair, reference, onReference, onFix, opened, keep, report, body, onBody, stars, sent, credits, account, onPass, onProfile, onCelebrities }: Props) {
+export function Result({ rating, measured, extras, photos, asymmetry, skin, hair, onHair, reference, onReference, background, onBackground, doubts, onFix, opened, keep, report, body, onBody, stars, sent, credits, account, onPass, onProfile, onCelebrities }: Props) {
   const [pillar, setPillar] = useState<Pillar>('harmony')
   const [group, setGroup] = useState<Group | 'all'>('all')
   const [start, setStart] = useState<string | undefined>()
@@ -85,6 +90,19 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
     setStart(item)
     window.requestAnimationFrame(() => document.getElementById('pillar')?.scrollIntoView({ block: 'start' }))
   }
+  const plain = Object.fromEntries(measured.filter((item) => !item.unsure).map((item) => [item.id, item.value]))
+  // What someone can do something about comes before what they can't.
+  const improve = (
+    <section className="improve">
+      <h2>What you can improve first</h2>
+      <ul>
+        {(rating.features.skin ?? 9) < 6.5 && <li><b>Skin, {rating.features.skin!.toFixed(1)}</b>Gentle washing and sunscreen every day. For acne that stays, a doctor helps more than any cream from the shop.</li>}
+        {(rating.features.hair ?? 9) < 5 && <li><b>Hair, {rating.features.hair!.toFixed(1)}</b>A shorter cut makes a thin hairline stand out less. Hair loss is easiest to slow down early, so ask a doctor about it.</li>}
+        <li><b>The photos</b>2 meters away, camera at eye level, chin level, light from a window. This alone can move a score by half a point or more.</li>
+        <li><b>Neck and posture</b>A stronger neck and a straight back make the jaw look clearer. Bone stays as it is.</li>
+      </ul>
+    </section>
+  )
   const show = (item: Measured) => { if (isLocked(item)) onPass(); else goTo('harmony', item.group, item.id) }
   const attempt = async (work: () => Promise<void>) => {
     setMessage('')
@@ -109,6 +127,7 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
   }
   const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([], 'a.png', { type: 'image/png' })] })
   const compare = <label className="pick">Compare with <select value={reference} onChange={(event) => onReference(event.target.value as Reference)}><option value="male">men</option><option value="female">women</option></select></label>
+  const origin = <label className="pick">Background <select value={background ?? ''} onChange={(event) => onBackground((event.target.value || undefined) as Background | undefined)}><option value="">not set, the same for everyone</option>{BACKGROUNDS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select></label>
 
   return (
     <div className="result">
@@ -119,20 +138,25 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
         <div className="total">
           <h1>{opened ?? 'Your overall score'}</h1>
           <p className="score"><strong>{rating.overall.toFixed(1)}</strong><span>out of 10</span></p>
-          <p className="above">Higher than about {rating.above}% of people</p>
-          <p className="made">5 is the average person. This is an estimate from published averages, not a vote on your looks.</p>
+          <p className="above">{standing(rating)}</p>
+          <p className="made">5 is the average person, and every point further away from it is rarer. This is an estimate from the proportions of real faces, not a vote on your looks.</p>
           <div className="views">
             {(['front', 'side'] as const).map((view) => <p key={view}><b>{rating.views[view]?.toFixed(1) ?? 'n/a'}</b><span>{view === 'front' ? 'Front' : 'Side'}<small>harmony</small></span></p>)}
           </div>
         </div>
         <div className="four">
           <h2>The four pillars</h2>
-          <PillarRows pillars={rating.pillars} chosen={pillar} onChoose={(id) => goTo(id)} />
-          <p className="key">The line on each bar is the average. A weak pillar pulls the overall score down more than a strong one lifts it.</p>
+          <PillarRows pillars={rating.pillars} reference={reference} chosen={pillar} onChoose={(id) => goTo(id)} />
+          <p className="key">The line on each bar is the average. Doing well in several pillars at once is rarer than in one, so the overall score can be higher than each of them, or lower.</p>
         </div>
       </section>
 
       <KeepBar keep={keep} account={account} onProfile={onProfile} />
+
+      {doubts.map((item) => ('turned' in item
+        ? <div key="turned" className="waiting"><p><b>The side photo may be turned a little.</b> The nose looks unusually short, which happens when the head is not fully sideways. The side counts less in this score. A photo at exactly 90 degrees works best.</p></div>
+        : <div key={item.view} className="waiting"><p><b>One point changes several values.</b> If the {wholePoint(item.point, item.view).name} is in the wrong place, moving it will change your score. The score already counts it only once.</p><button type="button" className="secondary" onClick={() => onFix(item.view, wholePoint(item.point, item.view).id)}>Check the {wholePoint(item.point, item.view).name}</button></div>))}
+      {rating.overall < 5 && improve}
 
       {waiting.length > 0 && (
         <div className="waiting">
@@ -159,7 +183,7 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
             </ul>
           </div>
         ))}
-        {weakest && <div className="weakest"><h2>Start with {weakest.label.toLowerCase()}, {rating.pillars[weakest.id]!.toFixed(1)}</h2><p>It is your lowest pillar, so it holds the overall score back most. {CHANGE[weakest.id]}</p></div>}
+        {weakest && rating.overall >= 5 && <div className="weakest"><h2>Start with {weakest.label.toLowerCase()}, {rating.pillars[weakest.id]!.toFixed(1)}</h2><p>It is your lowest pillar. {CHANGE[weakest.id]}</p></div>}
       </section>
 
       {!account.open && (
@@ -186,7 +210,7 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
             })}
           </div>
         )}
-        {pillar !== 'features' && <Explore key={pillar + group + start} pillar={pillar} items={items} photos={photos} reference={reference} start={start} locked={isLocked} effect={effectOf} onPass={onPass} onFix={onFix}>{compare}</Explore>}
+        {pillar !== 'features' && <Explore key={pillar + group + start} pillar={pillar} items={items} photos={photos} reference={reference} start={start} locked={isLocked} effect={effectOf} onPass={onPass} onFix={onFix}>{compare}{origin}</Explore>}
 
         {pillar === 'features' && (
           <>
@@ -230,7 +254,7 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
       </section>
 
       <BodyBox key={opened ?? ''} face={rating.overall} body={body} reference={reference} onChange={onBody} />
-      {stars.length > 0 && <Compare title="Compare with a celeb" fixed={{ id: 'this', name: sent?.name ?? (keep.label || 'This report'), kind: 'report', reference, rating, readings: Object.fromEntries(measured.filter((item) => !item.unsure).map((item) => [item.id, item.value])), body }} items={stars.map(ofStar)} />}
+      {stars.length > 0 && <Compare title="Compare with a celeb" fixed={{ id: 'this', name: sent?.name ?? (keep.label || 'This report'), kind: 'report', reference, rating: rateSaved(plain, reference, extras), readings: plain, body }} items={stars.map(ofStar)} />}
 
       <section className="save">
         <div>

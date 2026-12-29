@@ -8,13 +8,15 @@ const pairOf = (id: string, label: string, help = ''): PointInfo[] => [front(`${
 /** In the order they are checked, from top to bottom. */
 export const FRONT_POINTS: PointInfo[] = [
   front('hairline', 'Hairline', 'Middle of the forehead, where the hair starts'),
-  ...pairOf('temple', 'Temple', 'Narrowest part of the forehead, beside the brow'),
+  ...pairOf('temple', 'Temple', 'Side edge of the forehead, just above the tail of the brow'),
   ...pairOf('browIn', 'Inner brow end', 'Where the brow starts, near the nose'),
   ...pairOf('browPeak', 'Brow peak', 'Highest point of the brow'),
+  ...pairOf('browTail', 'Outer brow end', 'Where the brow ends, on the ear side'),
   ...pairOf('browTop', 'Top of the brow', 'Above the pupil'),
   ...pairOf('browLow', 'Bottom of the brow', 'Above the pupil'),
   front('glabella', 'Between the brows', 'On the middle line, level with the brows'),
   front('nasion', 'Nose bridge', 'Deepest point of the bridge, between the eyes'),
+  ...pairOf('bridge', 'Side of the bridge', 'Edge of the nose bridge, between eye corner and nose'),
   ...pairOf('eyeOuter', 'Outer eye corner', 'Where the lids meet, on the ear side'),
   ...pairOf('eyeInner', 'Inner eye corner', 'Where the lids meet, on the nose side'),
   ...pairOf('lidTop', 'Upper lid', 'Middle of the upper lid edge'),
@@ -29,14 +31,18 @@ export const FRONT_POINTS: PointInfo[] = [
   front('lipBottom', 'Bottom of the lips', 'Middle of the lower lip edge'),
   ...pairOf('mouth', 'Mouth corner', 'Where the lips end'),
   front('chin', 'Bottom of the chin', 'Lowest point of the chin'),
+  ...pairOf('chinSide', 'Side of the chin', 'Where the chin turns into the jaw'),
+  ...pairOf('cheek', 'Cheekbone', 'Fullest part of the cheekbone, below the outer eye corner'),
   ...pairOf('face', 'Face edge', 'Beside the ear'),
   ...pairOf('jaw', 'Jaw corner', 'Where the side of the face turns toward the chin'),
-  ...pairOf('neck', 'Neck edge', 'Narrowest part of the neck'),
+  ...pairOf('jawLow', 'Lower jaw', 'Halfway between jaw corner and chin, on the edge of the face'),
+  ...pairOf('neck', 'Neck edge', 'Narrowest part of the neck, below the chin'),
 ]
 
 const MESH: Record<string, number> = {
   glabella: 9, nasion: 168, noseTipFront: 1, noseBase: 2, lipTop: 0, lipBottom: 17, chin: 152,
-  templeL: 71, templeR: 301, browInL: 107, browInR: 336, browPeakL: 105, browPeakR: 334, browTopL: 105, browTopR: 334, browLowL: 52, browLowR: 282,
+  browTailL: 70, browTailR: 300, bridgeL: 193, bridgeR: 417, chinSideL: 176, chinSideR: 400, cheekL: 116, cheekR: 345, jawLowL: 136, jawLowR: 365,
+  browInL: 107, browInR: 336, browPeakL: 105, browPeakR: 334, browTopL: 105, browTopR: 334, browLowL: 52, browLowR: 282,
   eyeOuterL: 33, eyeInnerL: 133, eyeInnerR: 362, eyeOuterR: 263, lidTopL: 159, lidTopR: 386, lidLowL: 145, lidLowR: 374, pupilL: 468, pupilR: 473,
   noseL: 48, noseR: 278, bowL: 37, bowR: 267, mouthL: 61, mouthR: 291, faceL: 234, faceR: 454, jawL: 58, jawR: 288,
 }
@@ -49,11 +55,15 @@ export function frontPoints(landmarks: Point[], width: number, height: number, e
   const at = (index: number) => ({ x: landmarks[index].x * width, y: landmarks[index].y * height })
   const points: Points = Object.fromEntries(Object.entries(MESH).map(([id, index]) => [id, at(index)]))
   points.lipLine = { x: (at(13).x + at(14).x) / 2, y: (at(13).y + at(14).y) / 2 }
+  // Halfway between two points on the edge of the face model.
+  const half = (a: number, b: number) => ({ x: (at(a).x + at(b).x) / 2, y: (at(a).y + at(b).y) / 2 })
+  points.templeL = half(54, 21)
+  points.templeR = half(284, 251)
   const { glabella, chin, jawL, jawR } = points
   const up = { x: glabella.x - chin.x, y: glabella.y - chin.y }
   const inside = (point: Point) => ({ x: Math.max(0, Math.min(width, point.x)), y: Math.max(0, Math.min(height, point.y)) })
   points.hairline = extras.hairline ?? inside({ x: glabella.x + up.x * 0.36, y: glabella.y + up.y * 0.36 })
-  const neck = (jaw: Point, other: Point) => inside({ x: jaw.x + (other.x - jaw.x) * 0.17 - up.x * 0.42, y: jaw.y - up.y * 0.42 })
+  const neck = (jaw: Point, other: Point) => inside({ x: jaw.x + (other.x - jaw.x) * 0.1 - up.x * 0.36, y: jaw.y + (other.y - jaw.y) * 0.1 - up.y * 0.36 })
   points.neckL = extras.neckL ?? neck(jawL, jawR)
   points.neckR = extras.neckR ?? neck(jawR, jawL)
   return points
@@ -81,3 +91,10 @@ export const SIDE_POINTS: PointInfo[] = [
   { id: 'occiput', label: 'Back of the head', help: 'The point furthest back. With thick hair, go inward to where the skull is' },
   { id: 'nape', label: 'Nape', help: 'The deepest point between the back of the head and the neck' },
 ]
+
+/** The score counts left and right as one point. This gives the first of the two, with a name for both. */
+export function wholePoint(point: string, view: 'front' | 'side') {
+  const list = view === 'front' ? FRONT_POINTS : SIDE_POINTS
+  const own = list.find(({ id }) => id === point) ?? list.find(({ id }) => id === `${point}L`)!
+  return { id: own.id, name: own.label.replace(', left', '').toLowerCase() }
+}
