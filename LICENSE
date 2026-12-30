@@ -1,0 +1,16 @@
+Copyright (c) 2026 Nuri Shkreli. All rights reserved.
+
+This code is published so that people can read it and see how it works.
+
+You may view it on GitHub. Without written permission from the owner you may not
+copy, change, publish, sell or use it, or any part of it, in another project,
+product or service.
+
+GitHub's own terms still apply. They let other GitHub users view and fork public
+repositories on GitHub.
+
+This does not cover work by others, which keeps its own license: the MediaPipe
+models and files by Google in public/models and public/vision, the example photos
+in public/samples, and the packages listed in package.json.
+
+For permission, write to nurishkreli5@gmail.com.

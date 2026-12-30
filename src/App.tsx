@@ -624,7 +624,7 @@ export default function App() {
       {passOpen && <PassDialog account={account} onClose={() => setPassOpen(false)} />}
       <footer className="page">
         <p>Built by <a href="https://shkrelinuri.github.io/portfolio/">Nuri Shkreli</a>. The face, hair and outline models are MediaPipe models by Google. This is not a medical tool.</p>
-        <p><a href="#/support" onClick={(event) => { event.preventDefault(); go('support') }}>Support</a>{accountsOn && <> <a href="./terms.html">Terms{paymentsOn && ' and refunds'}</a> <a href="./privacy.html">Privacy</a></>}</p>
+        <p><a href="#/support" onClick={(event) => { event.preventDefault(); go('support') }}>Support</a> <a href="https://github.com/shkrelinuri/face-analysis">Code</a>{accountsOn && <> <a href="./terms.html">Terms{paymentsOn && ' and refunds'}</a> <a href="./privacy.html">Privacy</a></>}</p>
       </footer>
     </>
   )

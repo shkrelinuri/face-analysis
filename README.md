@@ -125,3 +125,7 @@ The Capacitor project is in `android/`. Run `npm run mobile:sync` after web chan
 ## Example faces
 
 The man and the woman on the front page are AI-generated and don't exist. The front photos are [Portrait of Young Man](https://www.lummi.ai/photo/portrait-of-young-man-4mcls) by Clemara Studio and [Natural Beauty Portrait](https://www.lummi.ai/photo/natural-beauty-portrait-xeyii) by Ananncee Stock from Lummi, free to use. The side views were made from them with an image model.
+
+## License
+
+All rights reserved. You are welcome to read the code, but not to copy or reuse it without permission. See [LICENSE](LICENSE).
