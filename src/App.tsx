@@ -586,6 +586,8 @@ export default function App() {
               reference={reference}
               onReference={(next) => { setStored(false); setReference(next) }}
               onFix={(view, point) => { update(view, (value) => ({ ...value, hidden: value.hidden.filter((id) => id !== point) })); go(view, undefined, point) }}
+              onMove={(view, id, point) => update(view, (value) => ({ ...value, points: { ...value.points, [id]: point }, hidden: value.hidden.filter((other) => other !== id), seen: value.seen.includes(id) ? value.seen : [...value.seen, id] }))}
+              onReset={(view) => update(view, (value) => ({ ...value, points: value.found }))}
               opened={opened}
               extras={outcome.extras}
               account={account}

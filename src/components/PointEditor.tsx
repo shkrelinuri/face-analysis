@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import type { Point, Points } from '../face/measure'
+import type { Measured, Point, Points } from '../face/measure'
 import type { PointInfo } from '../face/points'
 import type { Box } from '../photo/photo'
+import { Mark } from './Viewer'
 
 type Props = {
   url: string
@@ -16,13 +17,17 @@ type Props = {
   selected?: string
   /** Points that were confirmed already. */
   seen: string[]
+  /** Draws its lines, so they move along with the points. */
+  measurement?: Measured
+  /** Drawn thin, to see what hangs on a point. */
+  others?: Measured[]
   onChange: (id: string, point: Point) => void
   onSelect: (id: string) => void
 }
 
 const LOUPE = 132
 
-export function PointEditor({ url, alt, width, height, crop, points, info, selected, seen, onChange, onSelect }: Props) {
+export function PointEditor({ url, alt, width, height, crop, points, info, selected, seen, measurement, others = [], onChange, onSelect }: Props) {
   const stage = useRef<SVGSVGElement>(null)
   const grab = useRef<{ id: string; dx: number; dy: number } | null>(null)
   const [held, setHeld] = useState(false)
@@ -94,6 +99,10 @@ export function PointEditor({ url, alt, width, height, crop, points, info, selec
         onKeyDown={(event) => { if (event.key === 'Enter' && selected && !points[selected]) onChange(selected, { x: crop[0] + crop[2] / 2, y: crop[1] + crop[3] / 2 }) }}
       >
         <image href={url} width={width} height={height} />
+        <g className="held">
+          {others.flatMap((item) => item.lines.map(([from, to]) => <line key={item.id + from + to} className="faint" x1={points[from].x} y1={points[from].y} x2={points[to].x} y2={points[to].y} strokeWidth={unit} />))}
+          {measurement && <Mark item={measurement} points={points} unit={unit} />}
+        </g>
         {info.filter((item) => points[item.id]).map((item) => {
           const point = points[item.id]
           const current = item.id === selected

@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { GROUPS, NORWOOD, SOURCES, type Group, type Measured, type Reference, type View } from '../face/measure'
-import { APART, PILLARS, impacts, pull, rateSaved, standing, type Doubt, type Extras, type Pillar, type Rating } from '../face/pillars'
+import { GROUPS, NORWOOD, SOURCES, type Group, type Measured, type Point, type Reference, type View } from '../face/measure'
+import { APART, PILLARS, VIEW_SHARE, impacts, pull, rateSaved, standing, type Doubt, type Extras, type Pillar, type Rating } from '../face/pillars'
 import { wholePoint } from '../face/points'
 import { FREE_GROUPS, PRICE, accountsOn, addCelebrity, addWithCover, updateCelebrity, sendCelebrity, type Account, type Celebrity, type CelebrityText, type Report } from '../account/account'
 import { Compare, ofStar } from '../account/Compare'
@@ -16,7 +16,6 @@ import { BodyBox } from './BodyBox'
 import { Halves } from './Halves'
 import { HairPicker } from './HairPicker'
 import { KeepBar, type Keep } from './KeepBar'
-import { Parts } from './Parts'
 import { PillarRows, level } from './PillarRows'
 import { Radar } from './Radar'
 import { AddCelebrity, SuggestCelebrity } from './StarForms'
@@ -38,6 +37,9 @@ type Props = {
   onBackground: (background: Background | undefined) => void
   doubts: Doubt[]
   onFix: (view: View, point: string) => void
+  /** Moves a point without leaving the report. */
+  onMove: (view: View, id: string, point: Point) => void
+  onReset: (view: View) => void
   /** The name of a saved report that was opened again. */
   opened?: string
   keep: Keep
@@ -66,10 +68,11 @@ const CHANGE: Record<Pillar, string> = {
   dimorphism: 'Brows, hair and a beard change how masculine or feminine a face reads, and so does a stronger neck. The bone under them stays the same.',
 }
 
-export function Result({ rating, measured, extras, photos, asymmetry, skin, hair, onHair, reference, onReference, background, onBackground, doubts, onFix, opened, keep, report, body, onBody, stars, sent, credits, account, onPass, onProfile, onCelebrities }: Props) {
+export function Result({ rating, measured, extras, photos, asymmetry, skin, hair, onHair, reference, onReference, background, onBackground, doubts, onFix, onMove, onReset, opened, keep, report, body, onBody, stars, sent, credits, account, onPass, onProfile, onCelebrities }: Props) {
   const [pillar, setPillar] = useState<Pillar>('harmony')
   const [group, setGroup] = useState<Group | 'all'>('all')
   const [start, setStart] = useState<string | undefined>()
+  const [look, setLook] = useState<View>('front')
   const [face, setFace] = useState<'photo' | 'eyes' | 'none'>('photo')
   const [message, setMessage] = useState('')
 
@@ -82,14 +85,24 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
   const waiting = measured.filter((item) => item.unsure)
   const weakest = PILLARS.filter(({ id }) => rating.pillars[id] !== undefined).sort((a, b) => rating.pillars[a.id]! - rating.pillars[b.id]!)[0]
   const about = PILLARS.find(({ id }) => id === pillar)!
-  const items = pillar === 'harmony' ? measured.filter((item) => group === 'all' || item.group === group)
+  const inPillar = pillar === 'harmony' ? measured
     : pillar === 'features' ? [] : measured.filter((item) => pull(pillar, item.id, item.z ?? 0, reference) !== undefined).sort((a, b) => (pillar === 'dimorphism' ? Math.abs(APART[b.id]) - Math.abs(APART[a.id]) : 0))
 
-  const goTo = (next: Pillar, category: Group | 'all' = 'all', item?: string) => {
+  // Front and side are looked at one at a time, each with its own photo, numbers and lines.
+  const views = (['front', 'side'] as const).filter((id) => inPillar.some((item) => item.view === id))
+  const view = views.includes(look) ? look : views[0] ?? 'front'
+  const inView = inPillar.filter((item) => item.view === view)
+  const items = inView.filter((item) => pillar !== 'harmony' || group === 'all' || item.group === group)
+  const chooseView = (next: View) => { setLook(next); setStart(undefined); if (!measured.some((item) => item.view === next && item.group === group)) setGroup('all') }
+  const openView = (next: View) => { chooseView(next); goTo('harmony', 'all', undefined, 'views') }
+
+  const goTo = (next: Pillar, category: Group | 'all' = 'all', item?: string, place = 'pillar') => {
+    const from = measured.find(({ id }) => id === item)?.view
+    if (from) setLook(from)
     setPillar(next)
     setGroup(category)
     setStart(item)
-    window.requestAnimationFrame(() => document.getElementById('pillar')?.scrollIntoView({ block: 'start' }))
+    window.requestAnimationFrame(() => document.getElementById(place)?.scrollIntoView({ block: 'start' }))
   }
   const plain = Object.fromEntries(measured.filter((item) => !item.unsure).map((item) => [item.id, item.value]))
   // What someone can do something about comes before what they can't.
@@ -134,7 +147,7 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
     <div className="result">
       <section className="summary">
         <div className="pair">
-          {(['front', 'side'] as const).map((view) => <Viewer key={view} photo={photos[view]} view={view} group={measured.filter((item) => item.view === view && item.score !== undefined && !isLocked(item))} layers={new Set(['photo', 'lines'])} />)}
+          {(['front', 'side'] as const).map((id) => <button key={id} type="button" aria-label={`Open the ${id} measurements`} onClick={() => openView(id)}><Viewer photo={photos[id]} view={id} group={measured.filter((item) => item.view === id && item.score !== undefined && !isLocked(item))} layers={new Set(['photo', 'lines'])} /></button>)}
         </div>
         <div className="total">
           <h1>{opened ?? 'Your overall score'}</h1>
@@ -142,8 +155,9 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
           <p className="above">{standing(rating)}</p>
           <p className="made">5 is the average person, and every point further away from it is rarer. This is an estimate from the proportions of real faces, not a vote on your looks.</p>
           <div className="views">
-            {(['front', 'side'] as const).map((view) => <p key={view}><b>{rating.views[view]?.toFixed(1) ?? 'n/a'}</b><span>{view === 'front' ? 'Front' : 'Side'}<small>harmony</small></span></p>)}
+            {(['front', 'side'] as const).map((id) => <button key={id} type="button" onClick={() => openView(id)}><b>{rating.views[id]?.toFixed(1) ?? 'n/a'}</b><span>{id === 'front' ? 'Front' : 'Side'}<small>harmony</small></span></button>)}
           </div>
+          <p className="small">Tap a photo or a number to see that side with its lines, or to move its points.</p>
         </div>
         <div className="four">
           <h2>The four pillars</h2>
@@ -200,19 +214,24 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
         </div>
         <div className="pillar-head">
           <div><h2>{about.label}</h2><p>{about.explain}</p>{pillar !== weakest?.id && <p>{CHANGE[pillar]}</p>}</div>
-          {pillar === 'harmony' && <Radar groups={rating.groups} chosen={group === 'all' ? undefined : group} onChoose={(id) => { setGroup(id); setStart(undefined) }} />}
+          {pillar === 'harmony' && <Radar groups={rating.groups} chosen={group === 'all' ? undefined : group} onChoose={(id) => { setGroup(id); setStart(undefined); if (!measured.some((item) => item.view === view && item.group === id)) setLook(view === 'front' ? 'side' : 'front') }} />}
         </div>
 
-        {pillar === 'harmony' && <Parts rating={rating} />}
+        {pillar === 'harmony' && (
+          <div id="views" className="view-tabs" role="group" aria-label="Photo">
+            {(['front', 'side'] as const).map((id) => <button key={id} type="button" aria-pressed={view === id} onClick={() => chooseView(id)}><b>{rating.views[id]?.toFixed(1) ?? 'n/a'}</b><span>{id === 'front' ? 'Front' : 'Side'}<small>counts {VIEW_SHARE[id]}%</small></span></button>)}
+          </div>
+        )}
         {pillar === 'harmony' && (
           <div className="tabs" role="group" aria-label="Category">
-            {([['all', 'All'], ...GROUPS.map(({ id, label: name }) => [id, name])] as [Group | 'all', string][]).map(([id, name]) => {
-              const score = id === 'all' ? undefined : rating.groups[id]
+            {([['all', 'All'], ...GROUPS.filter(({ id }) => inView.some((item) => item.group === id)).map(({ id, label: name }) => [id, name])] as [Group | 'all', string][]).map(([id, name]) => {
+              const score = id === 'all' ? undefined : rating.parts[view][id]
               return <button key={id} type="button" aria-pressed={group === id} onClick={() => { setGroup(id); setStart(undefined) }}>{name}{score !== undefined && <b className={grade(score)}>{score}%</b>}</button>
             })}
           </div>
         )}
-        {pillar !== 'features' && <Explore key={pillar + group + start} pillar={pillar} items={items} photos={photos} reference={reference} start={start} locked={isLocked} effect={effectOf} onPass={onPass} onFix={onFix}>{compare}{origin}</Explore>}
+        {pillar !== 'features' && <Explore key={pillar + start} pillar={pillar} items={items} view={view} views={views} onView={chooseView} onMove={onMove} onReset={onReset}
+          scores={[['Overall', rating.overall], pillar === 'harmony' ? [`${view === 'front' ? 'Front' : 'Side'} harmony`, rating.views[view]] : [about.label, rating.pillars[pillar]]]} photos={photos} reference={reference} start={start} locked={isLocked} effect={effectOf} onPass={onPass} onFix={onFix}>{compare}{origin}</Explore>}
 
         {pillar === 'features' && (
           <>

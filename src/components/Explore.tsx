@@ -1,9 +1,12 @@
-import { useState, type ReactNode } from 'react'
-import { SOURCES, type Measured, type Reference, type View } from '../face/measure'
-import { pull, scale, typical, type Pillar } from '../face/pillars'
+import { useRef, useState, type ReactNode } from 'react'
+import { SOURCES, type Measured, type Point, type Reference, type View } from '../face/measure'
+import { closeness, pull, scale, typical, type Pillar } from '../face/pillars'
 import { FRONT_POINTS, SIDE_POINTS } from '../face/points'
 import { level } from './PillarRows'
+import { PointEditor } from './PointEditor'
 import { Viewer, type Shown } from './Viewer'
+
+const INFO = { front: FRONT_POINTS, side: SIDE_POINTS }
 
 type Order = 'body' | 'far' | 'near'
 type Props = {
@@ -12,6 +15,14 @@ type Props = {
   photos: Record<View, Shown>
   reference: Reference
   start?: string
+  /** The photo that is shown. The list only holds what was measured on it. */
+  view: View
+  views: View[]
+  onView: (view: View) => void
+  /** What to watch while points are moved. */
+  scores: [string, number | undefined][]
+  onMove: (view: View, id: string, point: Point) => void
+  onReset: (view: View) => void
   locked: (item: Measured) => boolean
   effect: (item: Measured) => number | undefined
   onPass: () => void
@@ -40,17 +51,17 @@ export function Range({ z }: { z: number }) {
 }
 
 /** The photo with its lines, next to a list of measurements. */
-export function Explore({ pillar, items, photos, reference, start, locked, effect, onPass, onFix, children }: Props) {
-  const first = items.find((item) => item.id === start) ?? items.find((item) => !locked(item)) ?? items[0]
+export function Explore({ pillar, items, photos, reference, start, view, views, scores, locked, effect, onPass, onFix, onView, onMove, onReset, children }: Props) {
   const [order, setOrder] = useState<Order>('body')
-  const [chosen, setChosen] = useState(first?.id)
+  const [chosen, setChosen] = useState(start)
   const [open, setOpen] = useState<string | null>(start ?? null)
-  const [look, setLook] = useState<View>(first?.view ?? 'front')
-  const [layers, setLayers] = useState(() => new Set(['photo', 'points']))
+  const [layers, setLayers] = useState(() => new Set(['photo', 'lines']))
+  const [moving, setMoving] = useState(false)
+  const [held, setHeld] = useState<string>()
+  const figure = useRef<HTMLElement>(null)
   /** The measurement under the mouse or in keyboard focus. */
   const [over, setOver] = useState<Measured>()
-  const active = over ?? items.find((item) => item.id === chosen && item.view === look && !locked(item))
-  const side = over?.view ?? look
+  const active = over ?? items.find((item) => item.id === chosen && item.view === view && !locked(item))
   const shown = order === 'body' ? items : [...items].sort((a, b) => {
     const [x, y] = [a, b].map((item) => (item.z === undefined ? (order === 'far' ? -1 : 99) : Math.abs(item.z)))
     return order === 'far' ? y - x : x - y
@@ -61,27 +72,37 @@ export function Explore({ pillar, items, photos, reference, start, locked, effec
     setOver(undefined)
     setChosen(item.id)
     setOpen(open === item.id ? null : item.id)
-    setLook(item.view)
   }
   /** Harmony shows how close a value is to the average. The other two show which way it pulls. */
   const mark = (item: Measured) => {
-    if (pillar === 'harmony') return <span className={`mark ${grade(item.score!)}`}>{item.score}%</span>
+    if (pillar === 'harmony') { const match = Math.round(closeness(item, reference)); return <span className={`mark ${grade(match)}`}>{match}%</span> }
     const score = (pillar === 'dimorphism' ? typical : scale)(pull(pillar, item.id, item.z!, reference) ?? 0)
     return <span className={`mark ${level(score)}`}>{score.toFixed(1)}</span>
   }
 
   return (
     <div className="details">
-      <figure>
-        <div className="showing">
-          <Viewer photo={photos[side]} view={side} active={active} group={items.filter((item) => item.view === side && !locked(item))} layers={layers} move />
-          {active && <figcaption><b>{active.label}</b><span>{active.text}</span>{active.z !== undefined && mark(active)}</figcaption>}
-        </div>
+      <figure ref={figure} className={moving ? 'moving' : undefined}>
+        {moving ? (
+          <>
+            <PointEditor url={photos[view].url} alt={`Your ${view} photo with its points`} width={photos[view].width} height={photos[view].height} crop={photos[view].crop} points={photos[view].points}
+              info={INFO[view]} selected={held} seen={[]} measurement={active} others={items.filter((item) => !locked(item))} onSelect={setHeld} onChange={(id, point) => onMove(view, id, point)} />
+            <p className="live" aria-live="polite">{scores.map(([name, value]) => <span key={name}>{name} <b>{value?.toFixed(1) ?? 'n/a'}</b></span>)}</p>
+            <p className="small">Drag any point. The scores change right away.</p>
+          </>
+        ) : (
+          <div className="showing">
+            <Viewer photo={photos[view]} view={view} active={active} group={items.filter((item) => !locked(item))} layers={layers} move />
+            {active && <figcaption><b>{active.label}</b><span>{active.text}</span>{active.z !== undefined && mark(active)}</figcaption>}
+          </div>
+        )}
         <div className="layers">
           <div className="segment" role="group" aria-label="Photo">
-            {(['front', 'side'] as const).map((view) => <button key={view} type="button" aria-pressed={side === view} onClick={() => setLook(view)}>{view === 'front' ? 'Front' : 'Side'}</button>)}
+            {(['front', 'side'] as const).map((id) => <button key={id} type="button" aria-pressed={view === id} disabled={!views.includes(id)} onClick={() => { setHeld(undefined); onView(id) }}>{id === 'front' ? 'Front' : 'Side'}</button>)}
           </div>
-          {([['photo', 'Photo'], ['points', 'Points'], ['lines', 'All lines'], ...(side === 'front' ? [['mesh', 'Face mesh']] : [])] as [string, string][]).map(([id, label]) => (
+          <button type="button" className={moving ? 'primary small-button' : 'secondary small-button'} onClick={() => { setMoving(!moving); setHeld(active?.lines[0][0]); if (!moving) window.requestAnimationFrame(() => figure.current?.scrollIntoView({ block: 'start' })) }}>{moving ? 'Done' : 'Move points'}</button>
+          {moving && <button type="button" className="text" onClick={() => onReset(view)}>Undo my changes</button>}
+          {!moving && ([['photo', 'Photo'], ['points', 'Points'], ['lines', 'All lines'], ...(view === 'front' ? [['mesh', 'Face mesh']] : [])] as [string, string][]).map(([id, label]) => (
             <label key={id}><input type="checkbox" checked={layers.has(id)} onChange={() => toggle(id)} />{label}</label>
           ))}
         </div>
