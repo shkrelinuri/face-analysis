@@ -5,10 +5,10 @@ import type { Background } from './averages.ts'
 export type Pillar = 'harmony' | 'features' | 'angularity' | 'dimorphism'
 
 export const PILLARS: { id: Pillar; label: string; short: string; explain: string }[] = [
-  { id: 'harmony', label: 'Harmony', short: 'How well the parts fit together', explain: 'Compares the proportions and angles of your face and skull with the averages of real people. The closer they are together, the higher the score.' },
+  { id: 'harmony', label: 'Harmony', short: 'How well the parts fit together', explain: 'Compares the proportions and angles of the face and skull with the averages of real people. The closer they are together, the higher the score.' },
   { id: 'features', label: 'Features', short: 'Skin, hair and symmetry', explain: 'How clear the skin is, how full the hair is, and how alike the two halves of the face are.' },
   { id: 'angularity', label: 'Angularity', short: 'How sharp the jaw and chin are', explain: 'How clearly the jaw corner, the chin and the line under the chin show from the side. Sharper than average scores higher.' },
-  { id: 'dimorphism', label: 'Dimorphism', short: 'How masculine or feminine it reads', explain: 'Uses the measurements that differ most between men and women. It shows how typical a face is for the group you compare with. It says nothing about who someone is.' },
+  { id: 'dimorphism', label: 'Dimorphism', short: 'How masculine or feminine it reads', explain: 'Uses the measurements that differ most between men and women. It shows how typical a face is for men or for women. It says nothing about who someone is.' },
 ]
 /**
  * How much each pillar counts. In studies, and in the 100 rated faces this was checked with, typically feminine
@@ -104,14 +104,16 @@ const TWICE = ['lowerShare', 'middleToLower', 'jawToTemples', 'noseShape', 'oute
 /**
  * How far apart men and women are on a measurement, in standard deviations. Positive when it is larger in men.
  * The skull is left out, because thick hair makes a head look larger and the face on it smaller, for men and women alike.
+ * So are the ears, because hair and the distance of the camera change how far they seem to stick out.
  */
 export const APART: Record<string, number> = Object.fromEntries(DEFINITIONS.flatMap(({ id, group, norm }) => {
-  if (!norm || group === 'head' || TWICE.includes(id)) return []
+  if (!norm || group === 'head' || id === 'earOut' || TWICE.includes(id)) return []
   const apart = (norm.male.mean - norm.female.mean) / Math.sqrt((norm.male.sd ** 2 + norm.female.sd ** 2) / 2)
   return Math.abs(apart) >= 0.6 ? [[id, apart]] : []
 }))
 /** The part of the face each of them describes. Every part has one vote, so three brow values can't outvote the jaw. */
 export type Region = 'jaw' | 'lower' | 'brows' | 'nose'
+export const REGIONS: { id: Region; label: string }[] = [{ id: 'jaw', label: 'Jaw' }, { id: 'brows', label: 'Brows' }, { id: 'nose', label: 'Nose' }, { id: 'lower', label: 'Lower face' }]
 export const REGION: Record<string, Region> = {
   jawWidth: 'jaw', jawToEyes: 'jaw', cheekWidth: 'jaw', jawAngle: 'jaw', lowerThird: 'lower', lowerAngle: 'lower',
   browHeight: 'brows', browTilt: 'brows', browEnd: 'brows', noseLength: 'nose', eyesToNose: 'nose', bridgeWidth: 'nose',
@@ -165,8 +167,8 @@ const MOST = 2.4
 
 /** A strong jaw seen from the front, which is no flaw in men. */
 const SHARP_TOO: Record<string, 1 | -1> = { jawWidth: 1, jawToEyes: 1, faceToJaw: -1, lowerToJaw: -1 }
-/** What is sharper than average, or clearly more typical of men or women, is no flaw. It costs half as much harmony. */
-function fit({ id, z, score }: Scored, reference: Reference) {
+/** How close one value is to the average, 0 to 100. What is sharper than average, or clearly more typical of men or women, is no flaw. It costs half as much harmony. */
+export function closeness({ id, z, score }: Scored, reference: Reference) {
   if (z === undefined) return score!
   const jaw = SHARP[id] ? SHARP[id].sign : reference === 'male' ? SHARP_TOO[id] : undefined
   const typical = Math.abs(APART[id] ?? 0) >= 0.8 ? Math.sign(APART[id]) * (reference === 'male' ? 1 : -1) : undefined
@@ -181,7 +183,7 @@ const ONE_POINT = 2
 type Shape = { value?: number; /** The point that takes away the most, and how much of the match. */ worst?: string; cost: number }
 /** Hair hides the skull, so the head counts half as much as the parts that can be seen. */
 export function shapeOf(items: Scored[], view: View, reference: Reference): Shape {
-  const used = items.filter((item) => item.view === view && item.score !== undefined).map((item) => ({ id: item.id, group: item.group, match: fit(item, reference) }))
+  const used = items.filter((item) => item.view === view && item.score !== undefined).map((item) => ({ id: item.id, group: item.group, match: closeness(item, reference) }))
   const match = (list: typeof used) => weighted(GROUPS.map(({ id }) => {
     const scores = list.filter((item) => item.group === id).map((item) => item.match)
     return [scores.length ? average(scores) : undefined, id === 'head' ? 0.5 : 1]
@@ -261,7 +263,7 @@ const scaled = <K extends string>(values: Partial<Record<K, number>>) => Object.
 const percent = (z: number) => clamp(Math.round(below(z) * 100), 1, 99)
 
 const partsOf = (items: Scored[], view: View, reference: Reference): Partial<Record<Group, number>> => Object.fromEntries(GROUPS.flatMap(({ id }) => {
-  const scores = items.filter((item) => item.view === view && item.group === id && item.score !== undefined).map((item) => fit(item, reference))
+  const scores = items.filter((item) => item.view === view && item.group === id && item.score !== undefined).map((item) => closeness(item, reference))
   return scores.length ? [[id, Math.round(average(scores))]] : []
 }))
 
@@ -299,13 +301,15 @@ export const standing = ({ above, overall }: Pick<Rating, 'above'> & { overall?:
 }
 
 /** Rates saved values again, so old and new results are always scored the same way. */
-export function rateSaved(readings: Record<string, number>, reference: Reference, extras: Extras = {}, background?: Background): Rating {
-  return rate(DEFINITIONS.flatMap(({ id, view, group, norm, limits }) => {
+export const rateSaved = (readings: Record<string, number>, reference: Reference, extras: Extras = {}, background?: Background) => rate(scoredFrom(readings, reference, background), reference, extras)
+
+export function scoredFrom(readings: Record<string, number>, reference: Reference, background?: Background): Scored[] {
+  return DEFINITIONS.flatMap(({ id, view, group, norm, limits }) => {
     const [value, own] = [readings[id], normFor({ id, norm }, reference, background)]
     if (value === undefined || !own || (limits && (value < limits.low || value > limits.high))) return []
     const z = (value - own.mean) / own.sd
     return [{ id, view, group, z, score: matchFor(z) }]
-  }), reference, extras)
+  })
 }
 
 /** What an ordinary measurement scores, close to the raw harmony of an ordinary face. */

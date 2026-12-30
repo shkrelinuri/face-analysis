@@ -325,6 +325,51 @@ async function findExtras(image: HTMLImageElement, landmarks: Point[]): Promise<
   return { extras, hair: readFrontHair((x, y) => sample(hair, x, y), brow, chin, mean) }
 }
 
+/**
+ * The outermost point of each ear. The face model ends in front of the ears, so this follows the outline of the person
+ * outward from the edge of the face, between the brows and the nose base. An ear under hair is left out, not guessed.
+ */
+async function findEars(image: HTMLImageElement, landmarks: Point[]): Promise<FrontExtras> {
+  const { naturalWidth: width, naturalHeight: height } = image
+  const at = (index: number) => ({ x: landmarks[index].x * width, y: landmarks[index].y * height })
+  const [brow, chin, left, right] = [at(9), at(152), at(234), at(454)]
+  const face = Math.hypot(chin.x - brow.x, chin.y - brow.y)
+  const wide = Math.hypot(right.x - left.x, right.y - left.y)
+  const across = { x: (right.x - left.x) / wide, y: (right.y - left.y) / wide }
+  const down = { x: (chin.x - brow.x) / face, y: (chin.y - brow.y) / face }
+  // Closer than for the neck, so an ear is more than a few pixels of the mask.
+  const size = Math.max(wide * 1.7, face * 1.6)
+  const middle = { x: (left.x + right.x) / 2, y: (left.y + right.y) / 2 }
+  const area: [number, number, number, number] = [middle.x - size / 2, middle.y - size / 2, size, size]
+  const { canvas } = drawTo(image, 640, 640, area)
+  const [hair, person] = [await segment('hair', canvas), await segment('person', canvas)]
+  const sample = (mask: typeof hair, x: number, y: number) => {
+    const [column, row] = [Math.round(((x - area[0]) / size) * mask.width), Math.round(((y - area[1]) / size) * mask.height)]
+    return column < 0 || row < 0 || column >= mask.width || row >= mask.height ? 0 : mask.data[row * mask.width + column]
+  }
+  const step = wide / 250
+  const ear = (edge: Point, side: 1 | -1): Point | undefined => {
+    const rows: { far: number; spot: Point; hidden: boolean }[] = []
+    for (let lower = -0.16; lower <= 0.26; lower += 0.015) {
+      const start = { x: edge.x + down.x * face * lower, y: edge.y + down.y * face * lower }
+      let [far, covered] = [0, 0]
+      for (; far < wide * 0.3; far += step) {
+        const spot = { x: start.x + across.x * far * side, y: start.y + across.y * far * side }
+        if (sample(person, spot.x, spot.y) < 0.5) break
+        if (sample(hair, spot.x, spot.y) > 0.5) covered += step
+      }
+      rows.push({ far, spot: { x: start.x + across.x * far * side, y: start.y + across.y * far * side }, hidden: covered > wide * 0.012 || far >= wide * 0.3 })
+    }
+    // Three rows in a line have to agree, so one stray lock or a glasses arm does not decide.
+    const clear = rows.slice(1, -1).flatMap((row, index) => (!row.hidden && !rows[index].hidden && !rows[index + 2].hidden ? [{ ...row, far: [rows[index].far, row.far, rows[index + 2].far].sort((a, b) => a - b)[1] }] : []))
+    if (clear.length < rows.length * 0.4) return undefined
+    const best = clear.reduce((most, row) => (row.far > most.far ? row : most))
+    return best.far > wide * 0.02 && best.far < wide * 0.22 ? best.spot : undefined
+  }
+  const [earL, earR] = [ear(left, -1), ear(right, 1)]
+  return { ...(earL && { earL }), ...(earR && { earR }) }
+}
+
 const pause = () => new Promise((resolve) => window.setTimeout(resolve, 0))
 
 /** The outlines of all faces in a photo, also turned ones, the largest first. Only for framing a picture. */
@@ -364,10 +409,12 @@ export async function detectFace(image: HTMLImageElement): Promise<Detection> {
   await pause()
   // The outline models are a bonus. If they fail, the hairline and neck stay a first guess.
   const { extras, hair } = await findExtras(image, landmarks).catch(() => ({ extras: {}, hair: undefined }))
+  await pause()
+  const ears = await findEars(image, landmarks).catch(() => ({}))
   return {
     landmarks,
     readings,
-    extras,
+    extras: { ...extras, ...ears },
     hair,
     blendshapes: Object.fromEntries(found.faceBlendshapes[0].categories.map((item) => [item.categoryName, item.score])),
     matrix: [...found.facialTransformationMatrixes[0].data],

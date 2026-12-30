@@ -16,7 +16,7 @@ export function PillarRows({ pillars, ahead, reference, chosen, onChoose }: { pi
             <strong>{score === undefined ? 'n/a' : score.toFixed(1)}</strong>
           </>
         )
-        return <li key={id}>{onChoose ? <button type="button" aria-pressed={chosen === id} onClick={() => onChoose(id)}>{inside}</button> : <div>{inside}</div>}</li>
+        return <li key={id}>{onChoose ? <button type="button" aria-pressed={chosen === id} onClick={() => onChoose(id)}>{inside}<svg className="go" viewBox="0 0 10 16" aria-hidden="true"><path d="M2 2l6 6-6 6" /></svg></button> : <div>{inside}</div>}</li>
       })}
     </ul>
   )

@@ -25,7 +25,7 @@ const DEPTH: Record<string, number> = {
   templeL: 54, templeR: 284, browTailL: 70, browTailR: 300, bridgeL: 193, bridgeR: 417, chinSideL: 176, chinSideR: 400, cheekL: 116, cheekR: 345, jawLowL: 136, jawLowR: 365,
   browInL: 107, browInR: 336, browPeakL: 105, browPeakR: 334, browTopL: 105, browTopR: 334, browLowL: 52, browLowR: 282,
   eyeOuterL: 33, eyeInnerL: 133, eyeInnerR: 362, eyeOuterR: 263, lidTopL: 159, lidTopR: 386, lidLowL: 145, lidLowR: 374, pupilL: 468, pupilR: 473,
-  noseL: 48, noseR: 278, bowL: 37, bowR: 267, mouthL: 61, mouthR: 291, faceL: 234, faceR: 454, jawL: 58, jawR: 288, neckL: 234, neckR: 454,
+  noseL: 48, noseR: 278, bowL: 37, bowR: 267, mouthL: 61, mouthR: 291, faceL: 234, faceR: 454, jawL: 58, jawR: 288, neckL: 234, neckR: 454, earL: 234, earR: 454,
 }
 
 function solid(landmarks: Deep[], width: number, height: number) {

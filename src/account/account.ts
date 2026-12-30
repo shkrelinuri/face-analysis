@@ -41,6 +41,7 @@ export type Celebrity = {
   front_credit: string; side_credit: string; source: string
   cover_credit: string; cover_source: string
   /** `cover` is the picture for lists and the top of the report. The other two are missing once they were taken off the site. */
+  spots: number | null; stage: number | null; asymmetry: number | null
   photo: { cover: string; own: boolean } & Partial<Record<View, string>>; rating: Rating; body: Body
 }
 /** Someone a visitor sent in. Only the owner can load these. */

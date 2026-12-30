@@ -22,13 +22,13 @@ type Props = {
 export const grade = (score: number) => (score >= 75 ? 'good' : score >= 40 ? 'fair' : 'poor')
 export const nameOf = (id: string) => [...FRONT_POINTS, ...SIDE_POINTS].find((item) => item.id === id)!.label.toLowerCase()
 
-function verdict(z: number) {
+export function verdict(z: number) {
   const size = Math.abs(z)
   return size < 0.5 ? 'About average' : `${size < 1 ? 'A little' : size < 2 ? 'Clearly' : 'Far'} ${z > 0 ? 'above' : 'below'} average`
 }
 
 /** Bell-shaped range with the person's value marked. The filled part holds about two thirds of people. */
-function Range({ z }: { z: number }) {
+export function Range({ z }: { z: number }) {
   const at = 60 + Math.max(-3, Math.min(3, z)) * 19
   return (
     <svg className="range" viewBox="0 0 120 26" aria-hidden="true">

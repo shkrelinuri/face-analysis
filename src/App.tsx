@@ -37,9 +37,10 @@ type Step = Page | 'photos' | 'front' | 'side' | 'report'
 const ADDRESS: Record<Page, string> = { home: '', method: '#/how-it-scores', stars: '#/celebs', support: '#/support', profile: '#/profile' }
 const MEASURE = '#/measure'
 const isPage = (step: Step): step is Page => step in ADDRESS
-/** `star` is the second part: a celebrity, or a tab of the profile. */
+/** `star` is what follows: a celebrity, maybe with one of their pillars, or a tab of the profile. */
 function readAddress(): { step: Step; star?: string } {
-  const [, page, star] = window.location.hash.split('/')
+  const [, page, ...rest] = window.location.hash.split('/')
+  const star = rest.join('/') || undefined
   if (page === 'celebs' || page === 'celebrities') return { step: 'stars', star }
   if (page === 'profile') return { step: 'profile', star }
   if (page === 'reports') return { step: 'profile', star: 'reports' }
@@ -55,6 +56,15 @@ type Work = { step: Step; reference: Reference; adult: boolean; hair?: number | 
 const INFO = { front: FRONT_POINTS, side: SIDE_POINTS }
 /** The model only knows roughly where these are, or hair hides them. */
 const CHECK = { front: ['hairline', 'neckL', 'neckR'], side: ['tragus', 'gonion', 'alar', 'crown', 'occiput'] }
+
+const EARS = ['earL', 'earR'] as const
+/** Photos measured before the ears were read get a first guess for them that does not count. */
+function withEars<T extends Front>(front: T): T {
+  if (front.points.earL) return front
+  const { landmarks, width, height, extras } = front.result
+  const { earL, earR } = frontPoints(landmarks, width, height, extras)
+  return { ...front, points: { ...front.points, earL, earR }, found: { ...front.found, earL, earR }, hidden: [...front.hidden, ...EARS] }
+}
 
 /** Points that are hidden or that nobody has looked at yet. */
 const unsure = (view: View, { hidden, seen }: Side) => [...hidden, ...CHECK[view].filter((id) => !seen.includes(id))]
@@ -98,7 +108,7 @@ async function loadSample(reference: Reference) {
   return {
     front: { url: `${folder}/front.webp`, width: front.width, height: front.height, points, crop: cropFront(points, front) },
     side: { url: `${folder}/side.webp`, width: side.width, height: side.height, points: side.points, crop: cropSide(side.points, side) },
-    measured: [...measure('front', straightener(front.landmarks, front.width, front.height)?.apply(points) ?? points, reference), ...measure('side', side.points, reference)],
+    measured: [...measure('front', straightener(front.landmarks, front.width, front.height)?.apply(points) ?? points, reference, [], EARS.filter((id) => !front.extras?.[id])), ...measure('side', side.points, reference)],
   }
 }
 async function loadSamples() {
@@ -185,7 +195,7 @@ export default function App() {
       }
       if (work) {
         const [first, second] = [show(work.front, one), show(work.side, two)]
-        setFront((now) => now ?? first)
+        setFront((now) => now ?? (first && withEars(first)))
         setSide((now) => now ?? second)
         setReference(work.reference)
         setAdult(work.adult)
@@ -260,7 +270,7 @@ export default function App() {
         const lens = readLens(await file.arrayBuffer())
         const read = lens && cameraDistance(lens, photo, Math.hypot(points.faceR.x - points.faceL.x, points.faceR.y - points.faceL.y))
         release(front)
-        setFront({ ...photo, file, result, points, found: points, crop: cropFront(points, photo), hidden: [], seen: [], read, distance: read, credit })
+        setFront({ ...photo, file, result, points, found: points, crop: cropFront(points, photo), hidden: EARS.filter((id) => !result.extras[id]), seen: [], read, distance: read, credit })
         setHair(undefined)
       } else {
         const { points, hair: seen, turned, facing } = await analyzeSide(photo.url)
@@ -301,7 +311,7 @@ export default function App() {
     clear()
     const { result } = report.front
     const skin = await readSkinAgain(report.front.url, result.landmarks).catch(() => undefined)
-    setFront({ ...report.front, result: { ...result, skin }, crop: cropFront(report.front.points, report.front) })
+    setFront(withEars({ ...report.front, result: { ...result, skin }, crop: cropFront(report.front.points, report.front) }))
     setSide({ ...report.side, crop: cropSide(report.side.points, report.side) })
     setHair(report.hair)
     setReference(report.reference)

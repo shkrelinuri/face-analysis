@@ -414,3 +414,11 @@ test('a low dimorphism means close to the average of the other group', () => {
   }
   assert.ok(typical(-0.7) > 3.5 && typical(0) === 5 && typical(1) === scale(1))
 })
+
+test('ears count only when they can be seen, and never as masculine or feminine', () => {
+  const points = { ...front, earL: { x: front.faceL.x - 40, y: front.faceL.y }, earR: { x: front.faceR.x + 40, y: front.faceR.y } }
+  const ears = (guessed: string[]) => measure('front', points, 'male', [], guessed).find(({ id }) => id === 'earOut')!
+  assert.ok(ears([]).value > 0 && ears([]).score !== undefined)
+  assert.equal(ears(['earL']).score, undefined)
+  assert.equal(APART.earOut, undefined)
+})

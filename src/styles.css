@@ -430,6 +430,36 @@ select, input[type='text'] { min-height: 44px; padding: 0 12px; border: 1px soli
 .pillar-name small { color: var(--soft); font-size: 14px; }
 .pillar-rows strong { font-size: 28px; line-height: 1; font-weight: 330; letter-spacing: -.02em; text-align: right; }
 .pillar-rows button:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.pillar-rows li > button { grid-template-columns: 8.2em minmax(0, 1fr) 2.2em 10px; }
+.go { width: 9px; height: 15px; fill: none; stroke: var(--soft); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pillar-rows button:hover .go { stroke: var(--ink); }
+/* One pillar opened: its parts, each with its measurements. */
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--soft); }
+.crumbs [aria-current] { color: var(--ink); font-weight: 540; }
+.pillar-top { grid-template-columns: 220px minmax(0, 1fr); }
+.pillar-top img { display: block; width: 100%; aspect-ratio: 1; border-radius: 16px; object-fit: cover; object-position: 50% 20%; }
+.pillar-top .score { margin: 8px 0 0; }
+.pillar-top .about { grid-column: 1 / -1; max-width: 70ch; }
+.star > .pillar-tabs { margin: 24px 0 0; }
+.breakdown-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 28px; margin: 24px 0 8px; }
+.breakdown-top .small { max-width: 62ch; margin: 0; }
+.breakdown h2 { display: flex; align-items: baseline; gap: 10px; margin: 32px 0 4px; }
+.breakdown h2 b { font-weight: 560; }
+.breakdown h2 small { margin-left: auto; color: var(--soft); font-size: 15px; font-weight: 400; }
+.groups { columns: 2; column-gap: 40px; margin-top: 16px; }
+.groups details { break-inside: avoid; margin-bottom: 16px; padding: 4px 16px 6px; border: 1px solid var(--line); border-radius: 18px; background: var(--sheet); }
+.groups details > summary { display: flex; text-decoration: none; align-items: center; gap: 12px; min-height: 52px; cursor: pointer; font-size: 18px; font-weight: 550; list-style: none; }
+.groups summary::-webkit-details-marker { display: none; }
+.groups summary span { flex: 1; }
+.groups summary::after { content: ''; width: 8px; height: 8px; margin: -4px 4px 0 6px; border: solid var(--soft); border-width: 0 1.8px 1.8px 0; rotate: 45deg; }
+.groups details[open] summary::after { margin-top: 4px; rotate: 225deg; }
+.groups .mark { font-size: 17px; }
+.groups .measures > li > button { grid-template-columns: minmax(0, 1fr) 4.8em 84px 46px; padding-inline: 0; }
+.groups .range { width: 84px; }
+.groups .more { padding-inline: 0; }
+.ends { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; margin-top: 12px; }
+.ends li { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 58px; border-top: 1px solid var(--line); }
+.ends small { display: block; color: var(--soft); font-size: 14px; }
 .meter { position: relative; height: 5px; border-radius: 3px; background: var(--raised); }
 .meter i { display: block; height: 100%; border-radius: 3px; }
 .meter::after { content: ''; position: absolute; top: -5px; bottom: -5px; left: 50%; width: 1px; background: var(--soft); }
@@ -725,6 +755,8 @@ tbody tr { border-top: 1px solid var(--line); }
   .try { grid-template-columns: minmax(0, 1fr); }
   .tips { grid-template-columns: 1fr 1fr; order: 8; }
   .star-top { grid-template-columns: minmax(0, 1fr); }
+  .pillar-top { grid-template-columns: 110px minmax(0, 1fr); gap: 16px 18px; }
+  .groups { columns: 1; }
   .photos { grid-template-columns: minmax(0, 1fr); gap: 26px; }
   .photos-main { order: -1; display: contents; }
   .photos-text { display: contents; }
@@ -762,7 +794,12 @@ tbody tr { border-top: 1px solid var(--line); }
   .slabs li { min-height: 156px; padding: 18px; }
   .slabs strong { font-size: 36px; }
   .fields { grid-template-columns: 1fr; }
-  .parts { grid-template-columns: 1fr; }
+  .parts, .ends { grid-template-columns: 1fr; }
+  .groups .measures > li > button { grid-template-columns: minmax(0, 1fr) auto 64px 42px; gap: 4px 10px; }
+  .groups .range { width: 64px; }
+  .pillar-top .score strong { font-size: 64px; }
+  .pillar-top h1 { font-size: 30px; }
+  .crumbs button { min-width: 0; overflow-wrap: anywhere; text-align: left; }
   .star-grid { grid-template-columns: 1fr 1fr; gap: 22px 12px; }
   .star-grid strong { font-size: 32px; }
   .add-star, .owner-note { padding: 22px 18px; }
@@ -873,6 +910,10 @@ tbody tr { border-top: 1px solid var(--line); }
 }
 /* Small phones */
 @media (max-width: 370px) {
+  .groups .measures > li > button { grid-template-columns: minmax(0, 1fr) auto 46px; }
+  .groups .measures .range { display: none; }
+  .groups .name { overflow-wrap: anywhere; }
+  .pillar-top { grid-template-columns: 84px minmax(0, 1fr); }
   .pages { justify-content: space-between; gap: 0; }
   .pages button { padding: 0; font-size: 14px; }
   .underline-tabs { justify-content: space-between; gap: 6px; }

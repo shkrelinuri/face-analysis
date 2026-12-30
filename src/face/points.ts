@@ -34,6 +34,7 @@ export const FRONT_POINTS: PointInfo[] = [
   ...pairOf('chinSide', 'Side of the chin', 'Where the chin turns into the jaw'),
   ...pairOf('cheek', 'Cheekbone', 'Fullest part of the cheekbone, below the outer eye corner'),
   ...pairOf('face', 'Face edge', 'Beside the ear'),
+  ...pairOf('ear', 'Outer ear', 'The outermost edge of the ear. When hair covers it, say that you can\'t see it'),
   ...pairOf('jaw', 'Jaw corner', 'Where the side of the face turns toward the chin'),
   ...pairOf('jawLow', 'Lower jaw', 'Halfway between jaw corner and chin, on the edge of the face'),
   ...pairOf('neck', 'Neck edge', 'Narrowest part of the neck, below the chin'),
@@ -47,8 +48,8 @@ const MESH: Record<string, number> = {
   noseL: 48, noseR: 278, bowL: 37, bowR: 267, mouthL: 61, mouthR: 291, faceL: 234, faceR: 454, jawL: 58, jawR: 288,
 }
 
-/** What the outline models add: the hair edge and the neck, which the face model does not see. */
-export type FrontExtras = Partial<Record<'hairline' | 'neckL' | 'neckR', Point>>
+/** What the outline models add: the hair edge, the neck and the ears, which the face model does not see. */
+export type FrontExtras = Partial<Record<'hairline' | 'neckL' | 'neckR' | 'earL' | 'earR', Point>>
 
 /** Points from the face model, plus the hairline and neck. Without the outline models those two are a first guess. */
 export function frontPoints(landmarks: Point[], width: number, height: number, extras: FrontExtras = {}): Points {
@@ -64,6 +65,10 @@ export function frontPoints(landmarks: Point[], width: number, height: number, e
   const inside = (point: Point) => ({ x: Math.max(0, Math.min(width, point.x)), y: Math.max(0, Math.min(height, point.y)) })
   points.hairline = extras.hairline ?? inside({ x: glabella.x + up.x * 0.36, y: glabella.y + up.y * 0.36 })
   const neck = (jaw: Point, other: Point) => inside({ x: jaw.x + (other.x - jaw.x) * 0.1 - up.x * 0.36, y: jaw.y + (other.y - jaw.y) * 0.1 - up.y * 0.36 })
+  const { faceL, faceR } = points
+  const ear = (edge: Point, other: Point) => inside({ x: edge.x + (edge.x - other.x) * 0.08, y: edge.y + (edge.y - other.y) * 0.08 })
+  points.earL = extras.earL ?? ear(faceL, faceR)
+  points.earR = extras.earR ?? ear(faceR, faceL)
   points.neckL = extras.neckL ?? neck(jawL, jawR)
   points.neckR = extras.neckR ?? neck(jawR, jawL)
   return points

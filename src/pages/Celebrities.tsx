@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { accountsOn, changeCover, deleteCelebrity, type Celebrity, type Submission } from '../account/account'
 import { combined, rateBody } from '../face/body'
 import { Cover } from '../components/Cover'
-import { Parts } from '../components/Parts'
-import { PillarRows } from '../components/PillarRows'
+import { Breakdown } from '../components/Breakdown'
+import { PillarRows, level } from '../components/PillarRows'
 import { type Reference } from '../face/measure'
 import { PILLARS, standing, type Pillar } from '../face/pillars'
 import { Waiting } from './Waiting'
@@ -17,8 +17,11 @@ export function Celebrities({ list, state, id, owner, onOpen, onStart, onChanged
   const [text, setText] = useState('')
   const [who, setWho] = useState<Reference | 'all'>('all')
   const [order, setOrder] = useState<Order>('overall')
-  const star = list.find((item) => item.id === id)
-  if (star) return <Star star={star} owner={owner} onBack={() => onOpen()} onStart={onStart} onChanged={onChanged} />
+  const [person, part] = (id ?? '').split('/')
+  const star = list.find((item) => item.id === person)
+  const pillar = PILLARS.find((item) => item.id === part)?.id
+  if (star && pillar) return <StarPillar star={star} pillar={pillar} onOpen={onOpen} onStart={onStart} />
+  if (star) return <Star star={star} onPillar={(next) => onOpen(`${star.id}/${next}`)} owner={owner} onBack={() => onOpen()} onStart={onStart} onChanged={onChanged} />
 
   const shown = list
     .filter((item) => (who === 'all' || item.reference === who) && item.name.toLowerCase().includes(text.trim().toLowerCase()))
@@ -84,7 +87,7 @@ function ChangeCover({ star, onDone, onCancel }: { star: Celebrity; onDone: () =
   )
 }
 
-function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; owner: boolean; onBack: () => void; onStart: () => void; onChanged: () => void }) {
+function Star({ star, owner, onPillar, onBack, onStart, onChanged }: { star: Celebrity; owner: boolean; onPillar: (pillar: Pillar) => void; onBack: () => void; onStart: () => void; onChanged: () => void }) {
   const [asking, setAsking] = useState(false)
   const [problem, setProblem] = useState('')
   const [changing, setChanging] = useState(false)
@@ -103,13 +106,11 @@ function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; ow
           <h1>{star.name}</h1>
           {star.known_for && <p className="lead">{star.known_for}</p>}
           <p className="score"><strong>{rating.overall.toFixed(1)}</strong><span>out of 10, {standing(rating).replace(/^[AH]/, (first) => first.toLowerCase())}</span></p>
-          <PillarRows pillars={rating.pillars} ahead={rating.ahead} reference={star.reference} />
+          <PillarRows pillars={rating.pillars} ahead={rating.ahead} reference={star.reference} onChoose={onPillar} />
+          <p className="small">Press one to see what it is made of.</p>
           {total !== undefined && <p className="both">With height and build <b>{total.toFixed(1)}</b> {body.height} cm</p>}
         </div>
       </div>
-      <h2>What harmony is made of</h2>
-      <p>How close each part is to the average of real faces. 100% is exactly average.</p>
-      <Parts rating={rating} />
       <div className="row"><button type="button" className="primary big" onClick={onStart}>Measure my face</button>{links.map(([label, link]) => <a key={label} href={link} rel="noopener">{label}</a>)}</div>
       <p className="small">{photo.front ? `Measured from ${photo.own ? 'the front and side photos' : 'these two photos'}.` : 'Measured from a front and a side photo that are not shown here. The picture above is only the cover.'} An estimate of proportions, not an opinion about the person, who has not endorsed this site.</p>
       {owner && (changing
@@ -119,6 +120,36 @@ function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; ow
         ? <div className="ask"><p>Remove {star.name}?</p><button type="button" className="remove" onClick={async () => { try { await deleteCelebrity(star.id); onChanged(); onBack() } catch (error) { setProblem((error as Error).message) } }}>Remove</button><button type="button" className="secondary" onClick={() => setAsking(false)}>Keep</button></div>
         : <button type="button" className="text" onClick={() => setAsking(true)}>Remove from Celebs</button>)}
       {problem && <p className="notice" role="alert">{problem}</p>}
+    </section>
+  )
+}
+
+/** One pillar of a celebrity on its own page. */
+function StarPillar({ star, pillar, onOpen, onStart }: { star: Celebrity; pillar: Pillar; onOpen: (id?: string) => void; onStart: () => void }) {
+  const { rating, photo } = star
+  const about = PILLARS.find((item) => item.id === pillar)!
+  const [score, ahead] = [rating.pillars[pillar], rating.ahead[pillar]]
+  return (
+    <section className="page star">
+      <nav className="crumbs" aria-label="Where you are">
+        <button type="button" className="text" onClick={() => onOpen()}>Celebs</button><span aria-hidden="true">/</span>
+        <button type="button" className="text" onClick={() => onOpen(star.id)}>{star.name}</button><span aria-hidden="true">/</span>
+        <span aria-current="page">{about.label}</span>
+      </nav>
+      <div className="star-top pillar-top">
+        <img src={photo.cover} alt={star.name} />
+        <div>
+          <h1>{about.label}</h1>
+          <p className="score"><strong>{score?.toFixed(1) ?? 'n/a'}</strong><span>out of 10{ahead !== undefined && `, ${standing({ above: ahead }).replace(/^H/, 'h')}`}</span></p>
+        </div>
+        <p className="about">{about.explain}</p>
+      </div>
+      <div className="tabs pillar-tabs" role="group" aria-label="Pillar">
+        {PILLARS.map(({ id, label }) => <button key={id} type="button" aria-pressed={pillar === id} onClick={() => onOpen(`${star.id}/${id}`)}>{label}{rating.pillars[id] !== undefined && <b className={level(rating.pillars[id])}>{rating.pillars[id].toFixed(1)}</b>}</button>)}
+      </div>
+      <Breakdown key={pillar} pillar={pillar} rating={rating} readings={star.readings} reference={star.reference} spots={star.spots} stage={star.stage} asymmetry={star.asymmetry} />
+      <div className="row"><button type="button" className="primary big" onClick={onStart}>Measure my face</button></div>
+      <p className="small">An estimate of proportions, not an opinion about the person, who has not endorsed this site.</p>
     </section>
   )
 }
