@@ -119,7 +119,7 @@ function Overview({ scans, busy, onOpen, onTab }: { scans: Scan[]; busy: boolean
           <p>{nameOf(latest)}{latest.label && `, ${day(latest.created_at)}`}</p>
           {latest.photos && <button type="button" className="secondary" disabled={busy} onClick={() => onOpen(latest)}>{busy ? 'Opening' : 'Open report'}</button>}
         </div>
-        <PillarRows pillars={latest.rating.pillars} reference={latest.reference} />
+        <PillarRows pillars={latest.rating.pillars} ahead={latest.rating.ahead} reference={latest.reference} />
       </div>
       <dl className="facts">{facts.map(([label, value, note]) => <div key={label} className="card"><dt>{label}</dt><dd>{value}</dd><small>{note}</small></div>)}</dl>
       {scans.length > 1 && <div className="card"><div className="head-row"><h2>Overall score over time</h2><button type="button" className="text" onClick={() => onTab('progress')}>Compare reports</button></div><Timeline scans={scans} /></div>}

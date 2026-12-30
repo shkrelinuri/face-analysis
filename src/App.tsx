@@ -327,6 +327,14 @@ export default function App() {
     go('report')
   })
 
+  // The photo in the report sticks right below the header, which is taller on a phone.
+  const header = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const element = header.current!
+    const observer = new ResizeObserver(() => document.documentElement.style.setProperty('--top', `${element.offsetHeight}px`))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
   // Pasting a copied picture fills the first empty canvas.
   const paste = useRef<(file: File) => void>(() => {})
   paste.current = (file) => { if (step === 'photos' && !busy) void addPhoto(front ? 'side' : 'front', file) }
@@ -452,7 +460,7 @@ export default function App() {
 
   return (
     <>
-      <header className={step === 'home' ? 'top home' : 'top'}><div className="bar">
+      <header ref={header} className={step === 'home' ? 'top home' : 'top'}><div className="bar">
         <button type="button" className="wordmark" onClick={() => go('home')}><img src="./icon.svg" alt="" />FaceScore</button>
         {inFlow && (
           <nav className="steps" aria-label="Steps">

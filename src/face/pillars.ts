@@ -30,6 +30,8 @@ export type Rating = {
   /** Share of people with a lower overall score, 1 to 99. A rough estimate. */
   above: number
   pillars: Partial<Record<Pillar, number>>
+  /** The same share as `above`, for each pillar. */
+  ahead: Partial<Record<Pillar, number>>
   /** Harmony in each photo. */
   views: Partial<Record<View, number>>
   /** How close each category is to the average, 0 to 100. */
@@ -40,17 +42,20 @@ export type Rating = {
 export type Scored = Pick<Measured, 'id' | 'view' | 'group' | 'z' | 'score'>
 
 const clamp = (value: number, low = 0, high = 10) => Math.max(low, Math.min(high, value))
-/** Up to here the scale is even. 98 of 100 people are inside, from 1.5 to 8.5. */
-const EDGE = 7 / 3
-const STEP = 1.5
 /**
- * From a distance to the average person, in standard deviations, to a score. 5 is the average. Every point further
- * out is rarer than the one before, and past 8.5 and below 1.5 the steps get smaller too, so 0 and 10 are never quite reached.
+ * Points for one standard deviation, and up to where the scale is even. After that the steps get smaller.
+ * Set so that the average of four pillars moves 1.5 points for each of its own standard deviations: 1.5 / (0.57 * 0.87).
+ */
+const STEP = 3.05
+const EDGE = 3.5
+/**
+ * From a distance to the average person, in standard deviations, to a score. 5 is the average. Past 8.5 and below 1.5
+ * every point is harder to reach than the one before, and 0 and 10 are never quite reached. The steps are wide enough
+ * for the average of the four pillars to use the whole scale too, although few people are strong in all of them.
  */
 export function scale(z: number) {
-  const far = Math.abs(z)
-  const points = far <= EDGE ? far * STEP : EDGE * STEP + (5 - EDGE * STEP) * (1 - Math.exp((-(far - EDGE) * STEP) / (5 - EDGE * STEP)))
-  return 5 + Math.sign(z) * points
+  const far = Math.abs(z) * STEP
+  return 5 + Math.sign(z) * (far <= EDGE ? far : EDGE + (5 - EDGE) * (1 - Math.exp(-(far - EDGE) / (5 - EDGE))))
 }
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 type Part = [value: number | undefined, weight: number]
@@ -96,13 +101,19 @@ export function pull(pillar: 'angularity' | 'dimorphism', id: string, z: number,
 }
 
 /** Parts of the same face go together a little, measured on the faces behind the averages. */
-const LINK = { angularity: 0.1, dimorphism: 0.15, features: 0.05, overall: 0.05 }
+const LINK = { angularity: 0.1, dimorphism: 0.15, features: 0.05 }
+/**
+ * Where the average man and woman behind the averages end up when their values are joined. Values that go together, and
+ * the limit on far ones, move it a little away from 0. Taken off for everyone, so men and women
+ * are scored alike and the average one gets a 5. Ordinary photos show skin less well than these, so Features starts a bit higher.
+ */
+const CENTER = { male: { harmony: -0.1, features: 0, angularity: -0.32, dimorphism: 0.12 }, female: { harmony: 0.13, features: 0.22, angularity: 0.17, dimorphism: -0.16 } }
 function combine(pillar: 'angularity' | 'dimorphism', items: Scored[], reference: Reference) {
   const parts = items.flatMap(({ id, z }): Part[] => {
     const value = z === undefined ? undefined : pull(pillar, id, z, reference)
     return value === undefined ? [] : [[value, pillar === 'dimorphism' ? Math.abs(APART[id]) : 1]]
   })
-  return parts.length < 2 ? undefined : blend(parts, LINK[pillar])
+  return parts.length < 2 ? undefined : blend(parts, LINK[pillar])! - CENTER[reference][pillar]
 }
 
 /** Set by looking at test photos. A full hairline is common, so it adds little, and clear loss takes more away. */
@@ -194,31 +205,28 @@ function exact(items: Scored[], reference: Reference, { marks, hair, asymmetry }
     angularity: combine('angularity', items, reference),
     dimorphism: combine('dimorphism', items, reference),
   }
-  return { views, features, pillars, overall: overallOf(pillars, reference) }
+  for (const id of ['harmony', 'features'] as const) if (pillars[id] !== undefined) pillars[id] -= CENTER[reference][id]
+  return { views, features, pillars, overall: overallOf(Object.fromEntries(Object.entries(pillars).flatMap(([id, z]) => (z === undefined ? [] : [[id, scale(z)]]))), reference) }
 }
-/** Average and spread of the joined pillars, among the people behind the averages. */
-const JOINED = [0.15, 0.87] as const
-const overallOf = (pillars: Partial<Record<Pillar, number>>, reference: Reference) => ((blend(PILLARS.map(({ id }) => [pillars[id], SHARES[reference][id]]), LINK.overall) ?? JOINED[0]) - JOINED[0]) / JOINED[1]
+/** The plain average of the four scores, by their weight. So it always lies between the lowest and the highest one. */
+const overallOf = (scores: Partial<Record<Pillar, number>>, reference: Reference) => weighted(PILLARS.map(({ id }) => [scores[id], SHARES[reference][id]])) ?? 5
+/** Average and spread of the overall score of the people behind the averages. */
+const PEOPLE = [5.5, 1.45] as const
 
 /** The overall score for four pillar scores, for the example on the start page. */
-export function together(pillars: Partial<Record<Pillar, number>>, reference: Reference) {
-  return round(scale(overallOf(Object.fromEntries(Object.entries(pillars).map(([id, value]) => [id, unscale(value)])), reference)))
-}
-/** The way back from a score to a distance. */
-function unscale(score: number) {
-  const points = Math.min(4.98, Math.abs(score - 5))
-  const edge = EDGE * STEP
-  return Math.sign(score - 5) * (points <= edge ? points / STEP : EDGE - (Math.log(1 - (points - edge) / (5 - edge)) * (5 - edge)) / STEP)
-}
+export const together = (pillars: Partial<Record<Pillar, number>>, reference: Reference) => round(overallOf(pillars, reference))
 
 const scaled = <K extends string>(values: Partial<Record<K, number>>) => Object.fromEntries(Object.entries(values).flatMap(([id, value]) => (value === undefined ? [] : [[id, round(scale(value as number))]]))) as Partial<Record<K, number>>
+
+const percent = (z: number) => clamp(Math.round(below(z) * 100), 1, 99)
 
 export function rate(items: Scored[], reference: Reference, extras: Extras = {}): Rating {
   const { views, features, pillars, overall } = exact(items, reference, extras)
   return {
-    overall: round(scale(overall)),
-    above: clamp(Math.round(below(overall) * 100), 1, 99),
+    overall: round(overall),
+    above: percent((overall - PEOPLE[0]) / PEOPLE[1]),
     pillars: scaled(pillars),
+    ahead: Object.fromEntries(Object.entries(pillars).flatMap(([id, z]) => (z === undefined ? [] : [[id, percent(z)]]))),
     views: scaled(views),
     features: scaled(features),
     groups: Object.fromEntries(GROUPS.flatMap(({ id }) => {
@@ -250,7 +258,7 @@ export type Impact = { item: Measured; points: number }
 /** What each measurement adds to or takes from the overall score, next to an ordinary value for it. */
 export function impacts(measured: Measured[], reference: Reference, extras: Extras = {}): Impact[] {
   const used = measured.filter((item) => item.score !== undefined)
-  const overall = scale(exact(used, reference, extras).overall)
-  return used.map((item) => ({ item, points: overall - scale(exact(used.map((other) => (other === item ? { ...item, z: 0, score: ORDINARY } : other)), reference, extras).overall) }))
+  const { overall } = exact(used, reference, extras)
+  return used.map((item) => ({ item, points: overall - exact(used.map((other) => (other === item ? { ...item, z: 0, score: ORDINARY } : other)), reference, extras).overall }))
     .sort((a, b) => b.points - a.points)
 }

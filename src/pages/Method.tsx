@@ -15,8 +15,9 @@ export function Method({ onStart }: { onStart: () => void }) {
       <div className="columns">
         <div>
           <h2>The scale</h2>
-          <p>Every pillar and the overall score go from 0 to 10, and 5 is the average person. About two thirds of people land between 3.5 and 6.5, and 98 of 100 between 1.5 and 8.5. Each point further out is rarer than the one before: 6 is about the top 25%, 7 the top 9%, 8 the top 2%. Past 8.5 the steps also get smaller, so only a face that is close to perfect in all four pillars gets near 10.</p>
-          <p>A face where every measurement is exactly average is not a 5. Almost nobody has that, and it is seen as attractive, so it lands around 7 to 8.</p>
+          <p>Every pillar goes from 0 to 10, and 5 is the average person. Past 8.5 and below 1.5 the steps get smaller, so each point is harder to reach than the one before, and nobody quite gets to 0 or 10. About a quarter of people are above 7 in a pillar, and one in ten above 8.8.</p>
+          <p>The overall score is the average of the four pillars. Few people are strong in all of them, so it stays closer to 5: 95 of 100 people are between 2.5 and 8. 6 is about the top 35%, 7 the top 15%, 8 the top 4%, and above 9 a face has to be close to perfect in everything.</p>
+          <p>A face where every measurement is exactly average is not a 5. Almost nobody has that, and it is seen as attractive, so it lands around 7.</p>
           <h2>Before anything is measured</h2>
           <p>The face model also reads how deep each point lies. With that, a head that leans forward or back is leveled first, and the stretch of a close selfie is taken out when the camera distance is known. Many phones write it into the photo, and you can also choose it yourself. On a 3D head seen from known positions, this cut the error of a 15° tilt by about a third and that of a photo from 40 cm by almost half. Symmetry is measured after turning the face straight.</p>
           <h2>Harmony, {weight('harmony')}</h2>
@@ -31,8 +32,9 @@ export function Method({ onStart }: { onStart: () => void }) {
           <h2>Dimorphism, {weight('dimorphism')}</h2>
           <p>Uses the measurements where men and women differ clearly, such as the jaw, the brows, the nose bridge and the lower face. The bigger the difference, the more it counts. A <a href="https://doi.org/10.1146/annurev.psych.57.102904.190208">review of the research</a> found that typical features are attractive in general, more clearly in women than in men. The 100 rated faces used as a check say the same, so this pillar counts more for women.</p>
           <h2>The overall score</h2>
-          <p>The pillars are added up by their weight and compared with how much that sum differs between people. Being a little better than average in all four is rare, so it can score higher than each pillar alone. The weights were chosen for this app.</p>
+          <p>The average of the four pillars, by their weight. It always lies between the lowest and the highest one. The weights were chosen for this app.</p>
           <h2>Men and women</h2>
+          <p>Everyone goes through the same steps, and nobody's score is set or changed by hand. Checked on 239 real faces, the average man and the average woman score the same, and so do people from the four backgrounds within about half a point.</p>
           <p>Men and women are compared with their own averages. What counts as strong or soft in Dimorphism is turned around for women.</p>
           <h2>Background</h2>
           <p>Everyone is on the same scale. The general averages are made from four backgrounds in equal parts, and values that differ between them have a wider range, so faces from each of the four score about the same. You can pick a background if you want. Then {Object.keys(DIFFERENT).length} of the {SCORED} averages, mostly nose, lips and eye spacing, move halfway toward it. The rest stays as it is, and no background gets extra points or loses any. Celebs and comparisons always use the general averages.</p>

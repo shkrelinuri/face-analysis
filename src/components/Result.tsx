@@ -146,8 +146,8 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
         </div>
         <div className="four">
           <h2>The four pillars</h2>
-          <PillarRows pillars={rating.pillars} reference={reference} chosen={pillar} onChoose={(id) => goTo(id)} />
-          <p className="key">The line on each bar is the average. Doing well in several pillars at once is rarer than in one, so the overall score can be higher than each of them, or lower.</p>
+          <PillarRows pillars={rating.pillars} ahead={rating.ahead} reference={reference} chosen={pillar} onChoose={(id) => goTo(id)} />
+          <p className="key">The line on each bar is the average. The overall score is the average of the four, by how much each one counts.</p>
         </div>
       </section>
 

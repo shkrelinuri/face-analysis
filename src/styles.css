@@ -218,7 +218,7 @@ input[type='range'] { width: 100%; height: 30px; margin: 0; accent-color: var(--
 .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 20px; }
 .chips button { min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--sheet); font-size: 14px; font-weight: 500; }
 .chips button[aria-pressed='true'] { color: var(--on-action); background: var(--action); }
-.covers figure { position: sticky; top: 88px; }
+.covers figure { position: sticky; top: calc(var(--top, 64px) + 24px); }
 .covers .viewer { aspect-ratio: 4 / 5; }
 .covers figcaption span { color: var(--soft); }
 .price .lead { margin-top: 12px; }
@@ -506,7 +506,7 @@ select, input[type='text'] { min-height: 44px; padding: 0 12px; border: 1px soli
 :is(.tabs b, .mark).fair { color: var(--fair-text); }
 :is(.tabs b, .mark).poor { color: var(--poor-text); }
 .details { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 44px; align-items: start; padding-top: 18px; }
-.details figure { position: sticky; top: 80px; }
+.details figure { position: sticky; top: calc(var(--top, 64px) + 16px); }
 .details .viewer { width: min(100%, 59vh); aspect-ratio: 4 / 5; }
 .layers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 12px; }
 .layers > label { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 16px; }
@@ -812,14 +812,15 @@ tbody tr { border-top: 1px solid var(--line); }
   .offer { padding: 22px 20px; }
   .offer button { width: 100%; }
   .explore { padding-top: 40px; }
-  .details figure { top: 96px; z-index: 1; margin-inline: -20px; padding: 8px 20px; background: var(--page); border-bottom: 1px solid var(--line); }
-  .details .showing { width: min(100%, 30svh); margin-inline: auto; }
+  .details figure { top: calc(var(--top, 100px) - 1px); z-index: 1; margin-inline: -20px; padding: 10px 20px 4px; background: var(--page); border-bottom: 1px solid var(--line); }
+  .details .showing { width: min(100%, 25svh); margin-inline: auto; }
   .showing figcaption { gap: 8px; padding: 6px 10px; font-size: 14px; }
   .showing figcaption b { font-size: 14px; }
   .support-body { grid-template-columns: minmax(0, 1fr); }
   .photos .distance { order: -1; margin: 0; }
   .commons { order: 8; margin: 0; }
-  .layers { gap: 4px 14px; margin-top: 8px; }
+  .layers { flex-wrap: nowrap; gap: 14px; margin: 8px -20px 0; padding: 2px 20px 4px; overflow-x: auto; scrollbar-width: none; }
+  .layers > * { flex: none; }
   .layers > label { min-height: 36px; font-size: 15px; }
   .measures > li > button { grid-template-columns: minmax(0, 1fr) 4.2em 70px 48px; gap: 4px 10px; padding-inline: 4px; }
   .range { width: 70px; }
@@ -908,3 +909,10 @@ tbody tr { border-top: 1px solid var(--line); }
 .pick select { min-width: 0; max-width: 100%; }
 @media (max-width: 760px) { .controls .pick { max-width: 100%; flex-wrap: wrap; } }
 @media (max-width: 760px) { .improve { padding: 20px 18px; } }
+
+/* The photo and its values stick right below the header on a phone, so nothing may shine through it. */
+@media (max-width: 760px) { .top { background: var(--page); backdrop-filter: none; } }
+.showing figcaption .mark.good { color: #5fd39a; }
+.showing figcaption .mark.fair { color: #f0b95a; }
+.showing figcaption .mark.poor { color: #ff9384; }
+.pillar-name small { display: block; }

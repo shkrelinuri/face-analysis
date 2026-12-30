@@ -116,23 +116,22 @@ export function Landing({ samples, stars, onStart, onMethod, onStars }: Props) {
 
 /** The pillars as slabs as wide as their weight, and four sliders to feel how a weak one pulls. */
 function Pillars({ reference, onMethod }: { reference: Reference; onMethod: () => void }) {
-  const [values, setValues] = useState<Record<Pillar, number>>({ harmony: 6.5, features: 6.5, angularity: 6.5, dimorphism: 6.5 })
+  const [values, setValues] = useState<Record<Pillar, number>>({ harmony: 7, features: 6.5, angularity: 5, dimorphism: 6 })
   const shares = SHARES[reference]
-  const plain = PILLARS.reduce((sum, { id }) => sum + (values[id] * shares[id]) / 100, 0)
   const overall = together(values, reference)
   return (
     <section className="page pillars" id="pillars">
       <h2>Four pillars, one score</h2>
-      <p className="lead">Each pillar goes from 0 to 10, and 5 is the average person. 98 of 100 people are between 1.5 and 8.5, and the closer to 10, the rarer. Harmony has the best support in research, so it weighs most. For women typical features count more than for men, because ratings of real faces show that too.</p>
+      <p className="lead">Each pillar goes from 0 to 10, and 5 is the average person. The overall score is the average of the four, by their weight. 95 of 100 people are between 2.5 and 8 overall, and the closer to 10, the harder it gets. Harmony has the best support in research, so it weighs most. For women typical features count more than for men, because ratings of real faces show that too.</p>
       <ol className="slabs">{PILLARS.map(({ id, label, short }) => <li key={id} style={{ flexGrow: Math.max(shares[id], 14) }}><strong>{shares[id]}%</strong><b>{label}</b><span>{short}</span></li>)}</ol>
       <div className="try">
         <div>
-          <h3>Try it: good at everything is rare</h3>
-          <p>Many people are above average in one pillar. Few are in all four at once, so the overall score rises above the plain average when they come together.</p>
+          <h3>Try it</h3>
+          <p>The overall score always lies between your lowest and your highest pillar. Harmony moves it the most.</p>
           <button type="button" className="text" onClick={onMethod}>Read how each pillar is scored</button>
         </div>
         <div className="sliders">{PILLARS.map(({ id, label }) => <label key={id}><span>{label}</span><input type="range" min="1" max="10" step="0.5" value={values[id]} onChange={(event) => setValues({ ...values, [id]: Number(event.target.value) })} /><b>{values[id].toFixed(1)}</b></label>)}</div>
-        <p className="try-score"><strong>{overall.toFixed(1)}</strong><span>overall</span><small>A plain average would say {plain.toFixed(1)}</small></p>
+        <p className="try-score"><strong>{overall.toFixed(1)}</strong><span>overall</span></p>
       </div>
     </section>
   )
