@@ -8,7 +8,7 @@ import { hairStage, readFrontHair, readSideHair } from '../src/face/hair.ts'
 import { faceSide, headBox, readProfile } from '../src/face/profile.ts'
 import { FOUND, SIZE, back, findIn, forth, readNetwork, upright } from '../src/face/sidenet.ts'
 import { readSkin, skinScore } from '../src/face/skin.ts'
-import { REGION, SHARP, VIEW_SHARE, APART, PILLARS, SHARES, doubts, impacts, rate, rateSaved, scale, skinAt, typical, standing, symmetryAt, together, type Scored } from '../src/face/pillars.ts'
+import { REGION, SHARP, VIEW_SHARE, APART, PILLARS, SHARES, doubts, impacts, rate, rateSaved, oneIn, scale, skinAt, typical, standing, symmetryAt, together, type Scored } from '../src/face/pillars.ts'
 
 const load = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))
 /** A drawn head that looks to the right. The outline tests build a whole head around it. */
@@ -128,7 +128,10 @@ test('every point is harder to reach than the one before', () => {
   assert.ok(Math.abs(scale(1) + scale(-1) - 10) < 1e-9)
   const steps = [0, 1, 2, 3, 4, 5].map(scale).map((value, index, all) => value - (all[index - 1] ?? value)).slice(1)
   assert.ok(steps.every((step, index) => step > 0 && step <= (steps[index - 1] ?? 9)), `${steps}`)
-  assert.ok(scale(20) <= 10 && scale(-20) >= 0)
+  assert.ok(scale(20) <= 9.6 && scale(-20) >= 0.4)
+  assert.equal(standing({ above: 99, overall: 9 }), 'About 1 in 20,000')
+  assert.equal(standing({ above: 97, overall: 8 }), 'About 1 in 60')
+  assert.ok(oneIn(8.5) > 400 && oneIn(8.5) < 900 && oneIn(8.8) >= 2000 && oneIn(8.8) <= 3000)
   assert.equal(standing({ above: 91 }), 'Top 9%')
   assert.equal(standing({ above: 31 }), 'Higher than 30% of people')
 })

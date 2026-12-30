@@ -15,8 +15,8 @@ export function Method({ onStart }: { onStart: () => void }) {
       <div className="columns">
         <div>
           <h2>The scale</h2>
-          <p>Every pillar goes from 0 to 10, and 5 is the average person. Past 8.5 and below 1.5 the steps get smaller, so each point is harder to reach than the one before, and nobody quite gets to 0 or 10. About a quarter of people are above 7 in a pillar, and one in ten above 8.8.</p>
-          <p>The overall score is the average of the four pillars. Few people are strong in all of them, so it stays closer to 5: 95 of 100 people are between 3 and 7.7. 6 is about the top 40%, 7 the top 15%, 8 the top 3%, and above 9 a face has to be close to perfect in everything.</p>
+          <p>Every pillar goes from 0 to 10, and 5 is the average person. Past 8.5 and below 1.5 the steps get smaller, so each point is harder to reach than the one before, and the scale ends at 9.6 and 0.4, because no face is flawless. About a quarter of people are above 7 in a pillar, and one in ten above 8.8.</p>
+          <p>The overall score is the average of the four pillars. Few people are strong in all of them, so it stays closer to 5: 95 of 100 people are between 3 and 7.7. 6 is about the top 40%, 7 the top 15%, 8 about 1 in 60 and 8.5 about 1 in 600. A 9 is about 1 in 20,000, so in practice the scale runs from 1 to 9. The rare end is an estimate from mixing the faces behind the averages, not a count of people.</p>
           <p>A face where every measurement is exactly average is not a 5. Almost nobody has that, and it is seen as attractive, so it lands around 7.</p>
           <h2>Before anything is measured</h2>
           <p>The face model also reads how deep each point lies. With that, a head that leans forward or back is leveled first, and the stretch of a close selfie is taken out when the camera distance is known. Many phones write it into the photo, and you can also choose it yourself. On a 3D head seen from known positions, this cut the error of a 15° tilt by about a third and that of a photo from 40 cm by almost half. Symmetry is measured after turning the face straight.</p>

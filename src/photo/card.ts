@@ -47,7 +47,7 @@ export async function drawCard({ rating, photo, hideEyes }: Card): Promise<Blob>
   const column = photo ? 570 : 60
   text('Overall score', column, 104, 38, 500, SOFT)
   text(rating.overall.toFixed(1), column - 8, 300, 216, 740)
-  text(`out of 10, ${standing(rating).replace(/^H/, 'h')}`, column, 352, 28, 500, SOFT)
+  text(`out of 10, ${standing(rating).replace(/^[AH]/, (first) => first.toLowerCase())}`, column, 352, 28, 500, SOFT)
   PILLARS.forEach(({ id, label }, index) => {
     const y = 444 + index * 62
     const score = rating.pillars[id]

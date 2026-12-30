@@ -102,7 +102,7 @@ function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; ow
         <div className="star-text">
           <h1>{star.name}</h1>
           {star.known_for && <p className="lead">{star.known_for}</p>}
-          <p className="score"><strong>{rating.overall.toFixed(1)}</strong><span>out of 10, {standing(rating).replace(/^H/, 'h')}</span></p>
+          <p className="score"><strong>{rating.overall.toFixed(1)}</strong><span>out of 10, {standing(rating).replace(/^[AH]/, (first) => first.toLowerCase())}</span></p>
           <PillarRows pillars={rating.pillars} ahead={rating.ahead} reference={star.reference} />
           {total !== undefined && <p className="both">With height and build <b>{total.toFixed(1)}</b> {body.height} cm</p>}
         </div>

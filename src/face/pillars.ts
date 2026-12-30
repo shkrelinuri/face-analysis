@@ -51,14 +51,16 @@ const clamp = (value: number, low = 0, high = 10) => Math.max(low, Math.min(high
  */
 const STEP = 3.05
 const EDGE = 3.5
+/** No face is flawless, so the scale ends at 9.6 and 0.4. */
+const LIMIT = 4.6
 /**
  * From a distance to the average person, in standard deviations, to a score. 5 is the average. Past 8.5 and below 1.5
- * every point is harder to reach than the one before, and 0 and 10 are never quite reached. The steps are wide enough
+ * every point is harder to reach than the one before, and 0 and 10 are never reached. The steps are wide enough
  * for the average of the four pillars to use the whole scale too, although few people are strong in all of them.
  */
 export function scale(z: number) {
   const far = Math.abs(z) * STEP
-  return 5 + Math.sign(z) * (far <= EDGE ? far : EDGE + (5 - EDGE) * (1 - Math.exp(-(far - EDGE) / (5 - EDGE))))
+  return 5 + Math.sign(z) * (far <= EDGE ? far : EDGE + (LIMIT - EDGE) * (1 - Math.exp(-(far - EDGE) / (LIMIT - EDGE))))
 }
 /**
  * How far the average woman is from the average man, and the other way round, in the same steps. Measured on the 239
@@ -279,8 +281,19 @@ export function rate(items: Scored[], reference: Reference, extras: Extras = {})
     })),
   }
 }
-/** "Top 8%" above the middle, "Higher than 30%" below it. */
-export const standing = ({ above }: Pick<Rating, 'above'>) => {
+/** How rare a high overall score is: one in this many people. From 50,000 random pairs of the front faces and side heads. */
+const RARE = [[8, 60], [8.3, 250], [8.8, 2500], [9, 20000]] as const
+export function oneIn(overall: number) {
+  const next = Math.max(1, RARE.findIndex(([score]) => score >= overall))
+  if (overall >= 9) return RARE[3][1]
+  const [[from, few], [to, many]] = [RARE[next - 1], RARE[next]]
+  const exactly = few * (many / few) ** ((overall - from) / (to - from))
+  const step = 10 ** Math.floor(Math.log10(exactly))
+  return Math.round(exactly / step) * step
+}
+/** "About 1 in 200" from 8 up, "Top 8%" above the middle, "Higher than 30%" below it. */
+export const standing = ({ above, overall }: Pick<Rating, 'above'> & { overall?: number }) => {
+  if (overall !== undefined && overall >= 8) return `About 1 in ${oneIn(overall).toLocaleString('en-US')}`
   const top = 100 - above
   return above >= 50 ? `Top ${top >= 10 ? Math.round(top / 5) * 5 : top}%` : `Higher than ${Math.max(above >= 10 ? Math.round(above / 5) * 5 : above, 1)}% of people`
 }
