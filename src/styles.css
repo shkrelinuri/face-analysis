@@ -449,6 +449,10 @@ select, input[type='text'] { min-height: 44px; padding: 0 12px; border: 1px soli
 .breakdown h2 small { margin-left: auto; color: var(--soft); font-size: 15px; font-weight: 400; }
 .groups { columns: 2; column-gap: 40px; margin-top: 16px; }
 .groups details { break-inside: avoid; margin-bottom: 16px; padding: 4px 16px 6px; border: 1px solid var(--line); border-radius: 18px; background: var(--sheet); }
+.groups summary small, .areas small { margin-left: 10px; color: var(--soft); font-size: 14px; font-weight: 400; }
+/* The areas behind dimorphism. */
+.areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 32px; margin: 16px 0 18px; }
+.areas li { display: flex; align-items: center; justify-content: space-between; min-height: 48px; border-top: 1px solid var(--line); }
 .groups details > summary { display: flex; text-decoration: none; align-items: center; gap: 12px; min-height: 52px; cursor: pointer; font-size: 18px; font-weight: 550; list-style: none; }
 .groups summary::-webkit-details-marker { display: none; }
 .groups summary span { flex: 1; }

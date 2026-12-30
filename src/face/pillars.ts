@@ -8,7 +8,7 @@ export const PILLARS: { id: Pillar; label: string; short: string; explain: strin
   { id: 'harmony', label: 'Harmony', short: 'How well the parts fit together', explain: 'Compares the proportions and angles of the face and skull with the averages of real people. The closer they are together, the higher the score.' },
   { id: 'features', label: 'Features', short: 'Skin, hair and symmetry', explain: 'How clear the skin is, how full the hair is, and how alike the two halves of the face are.' },
   { id: 'angularity', label: 'Angularity', short: 'How sharp the jaw and chin are', explain: 'How clearly the jaw corner, the chin and the line under the chin show from the side. Sharper than average scores higher.' },
-  { id: 'dimorphism', label: 'Dimorphism', short: 'How masculine or feminine it reads', explain: 'Uses the measurements that differ most between men and women. It shows how typical a face is for men or for women. It says nothing about who someone is.' },
+  { id: 'dimorphism', label: 'Dimorphism', short: 'How masculine or feminine it reads', explain: 'Rates seven areas, from the jaw and the brow ridge to the neck, by what differs between men and women. It shows how typical a face is for men or for women. It says nothing about who someone is.' },
 ]
 /**
  * How much each pillar counts. In studies, and in the 100 rated faces this was checked with, typically feminine
@@ -40,6 +40,8 @@ export type Rating = {
   /** How close each category is to the average, 0 to 100. */
   groups: Partial<Record<Group, number>>
   features: Partial<Record<keyof typeof FEATURE_SHARE, number>>
+  /** Dimorphism in each area of the face, 0 to 10. */
+  areas: Partial<Record<Area, number>>
 }
 /** `z` is the distance from the average in standard deviations. */
 export type Scored = Pick<Measured, 'id' | 'view' | 'group' | 'z' | 'score'>
@@ -62,16 +64,6 @@ export function scale(z: number) {
   const far = Math.abs(z) * STEP
   return 5 + Math.sign(z) * (far <= EDGE ? far : EDGE + (LIMIT - EDGE) * (1 - Math.exp(-(far - EDGE) / (LIMIT - EDGE))))
 }
-/**
- * How far the average woman is from the average man, and the other way round, in the same steps. Measured on the 239
- * faces, scored once as men and once as women.
- */
-const OTHER = 2.04
-/**
- * The scale for dimorphism. Below 5 it says how close a face is to the average of the other group, which lands at 1.5.
- * Rarity alone would give an ordinary man a 2.9, although real women are still far away from him.
- */
-export const typical = (z: number) => scale(z < 0 ? (z * EDGE) / (OTHER * STEP) : z)
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 type Part = [value: number | undefined, weight: number]
 const known = (parts: Part[]) => parts.filter((part): part is [number, number] => part[0] !== undefined)
@@ -111,44 +103,64 @@ export const APART: Record<string, number> = Object.fromEntries(DEFINITIONS.flat
   const apart = (norm.male.mean - norm.female.mean) / Math.sqrt((norm.male.sd ** 2 + norm.female.sd ** 2) / 2)
   return Math.abs(apart) >= 0.6 ? [[id, apart]] : []
 }))
-/** The part of the face each of them describes. Every part has one vote, so three brow values can't outvote the jaw. */
-export type Region = 'jaw' | 'lower' | 'brows' | 'nose'
-export const REGIONS: { id: Region; label: string }[] = [{ id: 'jaw', label: 'Jaw' }, { id: 'brows', label: 'Brows' }, { id: 'nose', label: 'Nose' }, { id: 'lower', label: 'Lower face' }]
-export const REGION: Record<string, Region> = {
-  jawWidth: 'jaw', jawToEyes: 'jaw', cheekWidth: 'jaw', jawAngle: 'jaw', lowerThird: 'lower', lowerAngle: 'lower',
-  browHeight: 'brows', browTilt: 'brows', browEnd: 'brows', noseLength: 'nose', eyesToNose: 'nose', bridgeWidth: 'nose',
-}
+/**
+ * Dimorphism is rated area by area, the bones of the lower face and the brow ridge first. `share` is how much an area
+ * counts. Checked with 100 faces that people had rated for how masculine or feminine they look: the front values alone
+ * go along with those ratings at 0.67 for men and 0.56 for women. `spread` is how far people differ in an area.
+ * Brow thickness and hair would belong here too, but the points can't show them.
+ */
+export type Area = 'jaw' | 'ridge' | 'shape' | 'nose' | 'lips' | 'eyes' | 'neck'
+export const AREAS: { id: Area; label: string; share: number; spread: number; from: string[] }[] = [
+  { id: 'jaw', label: 'Jaw', share: 20, spread: 0.46, from: ['jawWidth', 'jawToEyes', 'jawAngle', 'lowerThird', 'lowerAngle', 'chinWidth'] },
+  { id: 'ridge', label: 'Brow ridge', share: 20, spread: 0.5, from: ['nasofrontal', 'foreheadSlope'] },
+  { id: 'shape', label: 'Face shape', share: 15, spread: 0.7, from: ['jawToTemples', 'templeWidth', 'cheekWidth', 'faceRatio'] },
+  { id: 'nose', label: 'Nose', share: 10, spread: 0.61, from: ['bridgeWidth', 'eyesToNose', 'noseShape', 'dorsum'] },
+  { id: 'lips', label: 'Lips', share: 10, spread: 0.8, from: ['lips'] },
+  { id: 'eyes', label: 'Eyes and brow height', share: 8, spread: 0.62, from: ['browHeight', 'browEnd', 'eyeOpening', 'eyeTilt'] },
+  { id: 'neck', label: 'Neck', share: 8, spread: 0.91, from: ['neckWidth'] },
+]
+/** How far apart men and women are on each value used in an area. Positive when it is larger in men. */
+export const DIFFER: Record<string, number> = Object.fromEntries(AREAS.flatMap(({ from }) => from).map((id) => {
+  const { male, female } = DEFINITIONS.find((item) => item.id === id)!.norm!
+  return [id, (male.mean - female.mean) / male.sd]
+}))
 
 /** How one measurement pulls on angularity or dimorphism: positive is sharper, or more typical of the group. */
 export function pull(pillar: 'angularity' | 'dimorphism', id: string, z: number, reference: Reference) {
   // One misplaced point should not decide a whole pillar.
   const safe = clamp(z, -2, 2)
   if (pillar === 'angularity') return SHARP[id] ? safe * SHARP[id].sign : undefined
-  return APART[id] === undefined ? undefined : safe * Math.sign(APART[id]) * (reference === 'male' ? 1 : -1)
+  return DIFFER[id] === undefined ? undefined : safe * Math.sign(DIFFER[id]) * (reference === 'male' ? 1 : -1)
 }
 
 /** Parts of the same face go together a little, measured on the faces behind the averages. */
-const LINK = { angularity: 0.1, dimorphism: 0.15, features: 0.05 }
+const LINK = { angularity: 0.1, features: 0.05 }
 /** How far people really differ in the joined value, so one step means the same in every pillar. */
-const SPREAD = { angularity: 0.9, dimorphism: 0.8 }
+const SPREAD = 0.9
 /**
  * Where the average man and woman behind the averages end up when their values are joined. Values that go together, and
  * the limit on far ones, move it a little away from 0. Taken off for everyone, so men and women
  * are scored alike and the average one gets a 5. Ordinary photos show skin less well than these, so Features starts a bit higher.
  */
-const CENTER = { male: { harmony: -0.05, features: 0, angularity: 0, dimorphism: 0.11 }, female: { harmony: 0.17, features: 0.22, angularity: 0.04, dimorphism: -0.03 } }
-function combine(pillar: 'angularity' | 'dimorphism', items: Scored[], reference: Reference) {
-  const parts = items.flatMap(({ id, z }) => {
-    const value = z === undefined ? undefined : pull(pillar, id, z, reference)
-    return value === undefined ? [] : [{ value, region: REGION[id], weight: pillar === 'dimorphism' ? Math.abs(APART[id]) : SHARP[id].share }]
+const CENTER = { male: { harmony: -0.05, features: 0, angularity: 0 }, female: { harmony: 0.17, features: 0.22, angularity: 0.04 } }
+function sharpness(items: Scored[], reference: Reference) {
+  const parts = items.flatMap(({ id, z }): Part[] => {
+    const value = z === undefined ? undefined : pull('angularity', id, z, reference)
+    return value === undefined ? [] : [[value, SHARP[id].share]]
   })
-  if (parts.length < 2) return undefined
-  const votes: Part[] = pillar === 'angularity' ? parts.map(({ value, weight }) => [value, weight]) : [...new Set(parts.map(({ region }) => region))].map((region) => {
-    const own = parts.filter((part) => part.region === region)
-    return [weighted(own.map(({ value, weight }) => [value, weight])), average(own.map(({ weight }) => weight))]
-  })
-  return blend(votes, LINK[pillar])! / SPREAD[pillar] - CENTER[reference][pillar]
+  return parts.length < 2 ? undefined : blend(parts, LINK.angularity)! / SPREAD - CENTER[reference].angularity
 }
+/** The average of seven areas moves less than one value would, so each area gets wider steps to use the whole scale. */
+const WIDE = 1.3
+/** The score of each area, 0 to 10. Inside an area, what differs more between men and women counts more. */
+function areasOf(items: Scored[], reference: Reference): Partial<Record<Area, number>> {
+  return Object.fromEntries(AREAS.flatMap(({ id, from, spread }) => {
+    const value = weighted(items.flatMap((item): Part[] => (item.z === undefined || !from.includes(item.id) ? [] : [[pull('dimorphism', item.id, item.z, reference), Math.abs(DIFFER[item.id])]])))
+    return value === undefined ? [] : [[id, scale((value / spread) * WIDE)]]
+  }))
+}
+/** The average of the areas by their share, once enough of the face could be measured. */
+const dimorphismOf = (areas: Partial<Record<Area, number>>) => (AREAS.reduce((sum, { id, share }) => sum + (areas[id] === undefined ? 0 : share), 0) < 40 ? undefined : weighted(AREAS.map(({ id, share }) => [areas[id], share])))
 
 /** Set by looking at test photos. A full hairline is common, so it adds little, and clear loss takes more away. */
 const HAIR = [0.8, 0.5, -0.5, -1.1, -1.7, -2.1, -2.2]
@@ -235,25 +247,26 @@ function exact(items: Scored[], reference: Reference, { marks, hair, asymmetry }
   }
   const pillars: Partial<Record<Pillar, number>> = {
     features: blend([[features.skin, FEATURE_SHARE.skin], [features.hair, FEATURE_SHARE.hair], [features.symmetry, FEATURE_SHARE.symmetry]], LINK.features),
-    angularity: combine('angularity', items, reference),
-    dimorphism: combine('dimorphism', items, reference),
+    angularity: sharpness(items, reference),
   }
   if (pillars.features !== undefined) pillars.features -= CENTER[reference].features
+  const areas = areasOf(items, reference)
   const score = (z: number | undefined) => (z === undefined ? undefined : scale(z))
   // Every score is the average of the ones right below it, so each number can be explained by the next.
   const scores: Partial<Record<Pillar, number>> = {
     harmony: weighted([[score(views.front), VIEW_SHARE.front], [score(views.side), isTurned(items) ? TURNED_SHARE : VIEW_SHARE.side]]),
-    features: score(pillars.features), angularity: score(pillars.angularity), dimorphism: pillars.dimorphism === undefined ? undefined : typical(pillars.dimorphism),
+    features: score(pillars.features), angularity: score(pillars.angularity), dimorphism: dimorphismOf(areas),
   }
-  return { views, features, pillars, scores, overall: overallOf(scores, reference) }
+  return { views, features, areas, pillars, scores, overall: overallOf(scores, reference) }
 }
 /** The plain average of the four scores, by their weight. So it always lies between the lowest and the highest one. */
 const overallOf = (scores: Partial<Record<Pillar, number>>, reference: Reference) => weighted(PILLARS.map(({ id }) => [scores[id], SHARES[reference][id]])) ?? 5
 /** Average and spread of the overall score of the people behind the averages. */
-const PEOPLE = [5.7, 1.2] as const
+const PEOPLE = [5.6, 1.15] as const
 
 /** The same for harmony. */
 const EVEN = [5.8, 2] as const
+const TYPICAL = [5.1, 1.6] as const
 
 /** The overall score for four pillar scores, for the example on the start page. */
 export const together = (pillars: Partial<Record<Pillar, number>>, reference: Reference) => round(overallOf(pillars, reference))
@@ -268,14 +281,15 @@ const partsOf = (items: Scored[], view: View, reference: Reference): Partial<Rec
 }))
 
 export function rate(items: Scored[], reference: Reference, extras: Extras = {}): Rating {
-  const { views, features, pillars, scores, overall } = exact(items, reference, extras)
+  const { views, features, areas, pillars, scores, overall } = exact(items, reference, extras)
   return {
     overall: round(overall),
     above: percent((overall - PEOPLE[0]) / PEOPLE[1]),
     pillars: Object.fromEntries(Object.entries(scores).flatMap(([id, value]) => (value === undefined ? [] : [[id, round(value)]]))),
-    ahead: Object.fromEntries(Object.entries(pillars).flatMap(([id, z]) => (z === undefined ? [] : [[id, percent(z)]])).concat(scores.harmony === undefined ? [] : [['harmony', percent((scores.harmony - EVEN[0]) / EVEN[1])]])),
+    ahead: Object.fromEntries(Object.entries(pillars).flatMap(([id, z]) => (z === undefined ? [] : [[id, percent(z)]])).concat(scores.harmony === undefined ? [] : [['harmony', percent((scores.harmony - EVEN[0]) / EVEN[1])]], scores.dimorphism === undefined ? [] : [['dimorphism', percent((scores.dimorphism - TYPICAL[0]) / TYPICAL[1])]])),
     views: scaled(views),
     features: scaled(features),
+    areas: Object.fromEntries(Object.entries(areas).map(([id, value]) => [id, round(value)])),
     parts: { front: partsOf(items, 'front', reference), side: partsOf(items, 'side', reference) },
     groups: Object.fromEntries(GROUPS.flatMap(({ id }) => {
       const scores = items.filter((item) => item.group === id && item.score !== undefined).map((item) => item.score!)
@@ -284,7 +298,7 @@ export function rate(items: Scored[], reference: Reference, extras: Extras = {})
   }
 }
 /** How rare a high overall score is: one in this many people. From 50,000 random pairs of the front faces and side heads. */
-const RARE = [[8, 60], [8.3, 250], [8.8, 2500], [9, 20000]] as const
+const RARE = [[7.8, 60], [8.2, 250], [8.7, 2500], [9, 20000]] as const
 export function oneIn(overall: number) {
   const next = Math.max(1, RARE.findIndex(([score]) => score >= overall))
   if (overall >= 9) return RARE[3][1]

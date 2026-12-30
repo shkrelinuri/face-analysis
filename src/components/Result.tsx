@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GROUPS, NORWOOD, SOURCES, type Group, type Measured, type Point, type Reference, type View } from '../face/measure'
-import { APART, PILLARS, VIEW_SHARE, impacts, pull, rateSaved, standing, type Doubt, type Extras, type Pillar, type Rating } from '../face/pillars'
+import { AREAS, PILLARS, VIEW_SHARE, impacts, pull, rateSaved, standing, type Doubt, type Extras, type Pillar, type Rating } from '../face/pillars'
 import { wholePoint } from '../face/points'
 import { FREE_GROUPS, PRICE, accountsOn, addCelebrity, addWithCover, updateCelebrity, sendCelebrity, type Account, type Celebrity, type CelebrityText, type Report } from '../account/account'
 import { Compare, ofStar } from '../account/Compare'
@@ -57,6 +57,8 @@ type Props = {
   onCelebrities: (id?: string) => void
 }
 
+/** The order of the areas in dimorphism. */
+const areaOf = (id: string) => AREAS.findIndex(({ from }) => from.includes(id))
 const signed = (points: number) => `${points > 0 ? '+' : '\u2212'}${Math.abs(points).toFixed(2)}`
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`
 
@@ -86,7 +88,7 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
   const weakest = PILLARS.filter(({ id }) => rating.pillars[id] !== undefined).sort((a, b) => rating.pillars[a.id]! - rating.pillars[b.id]!)[0]
   const about = PILLARS.find(({ id }) => id === pillar)!
   const inPillar = pillar === 'harmony' ? measured
-    : pillar === 'features' ? [] : measured.filter((item) => pull(pillar, item.id, item.z ?? 0, reference) !== undefined).sort((a, b) => (pillar === 'dimorphism' ? Math.abs(APART[b.id]) - Math.abs(APART[a.id]) : 0))
+    : pillar === 'features' ? [] : measured.filter((item) => pull(pillar, item.id, item.z ?? 0, reference) !== undefined).sort((a, b) => (pillar === 'dimorphism' ? areaOf(a.id) - areaOf(b.id) : 0))
 
   // Front and side are looked at one at a time, each with its own photo, numbers and lines.
   const views = (['front', 'side'] as const).filter((id) => inPillar.some((item) => item.view === id))
@@ -230,6 +232,7 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
             })}
           </div>
         )}
+        {pillar === 'dimorphism' && <ul className="areas">{AREAS.filter(({ id }) => rating.areas[id] !== undefined).map(({ id, label: name, share }) => <li key={id}><span>{name}<small>counts {share}</small></span><b className={`mark ${level(rating.areas[id]!)}`}>{rating.areas[id]!.toFixed(1)}</b></li>)}</ul>}
         {pillar !== 'features' && <Explore key={pillar + start} pillar={pillar} items={items} view={view} views={views} onView={chooseView} onMove={onMove} onReset={onReset}
           scores={[['Overall', rating.overall], pillar === 'harmony' ? [`${view === 'front' ? 'Front' : 'Side'} harmony`, rating.views[view]] : [about.label, rating.pillars[pillar]]]} photos={photos} reference={reference} start={start} locked={isLocked} effect={effectOf} onPass={onPass} onFix={onFix}>{compare}{origin}</Explore>}
 

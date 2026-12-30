@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { SOURCES, type Measured, type Point, type Reference, type View } from '../face/measure'
-import { closeness, pull, scale, typical, type Pillar } from '../face/pillars'
+import { closeness, pull, scale, type Pillar } from '../face/pillars'
 import { FRONT_POINTS, SIDE_POINTS } from '../face/points'
 import { level } from './PillarRows'
 import { PointEditor } from './PointEditor'
@@ -76,7 +76,7 @@ export function Explore({ pillar, items, photos, reference, start, view, views, 
   /** Harmony shows how close a value is to the average. The other two show which way it pulls. */
   const mark = (item: Measured) => {
     if (pillar === 'harmony') { const match = Math.round(closeness(item, reference)); return <span className={`mark ${grade(match)}`}>{match}%</span> }
-    const score = (pillar === 'dimorphism' ? typical : scale)(pull(pillar, item.id, item.z!, reference) ?? 0)
+    const score = scale(pull(pillar, item.id, item.z!, reference) ?? 0)
     return <span className={`mark ${level(score)}`}>{score.toFixed(1)}</span>
   }
 

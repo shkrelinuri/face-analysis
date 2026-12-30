@@ -36,9 +36,9 @@ Eleven are shown but not scored, because they say the same as another one or are
 | Harmony | 40% | 35% | how close all 74 scored values are to the average, 70% front and 30% side |
 | Features | 25% | 25% | spots on the skin, hair, left-right difference |
 | Angularity | 20% | 10% | jaw angle, chin projection, line under the chin, all from the side photo |
-| Dimorphism | 15% | 30% | the values where men and women differ by at least 0.6 standard deviations, joined into jaw, lower face, brows and nose |
+| Dimorphism | 15% | 30% | seven areas, each rated on its own: jaw and brow ridge first, then face shape, nose, lips, eyes and neck |
 
-Every pillar is a distance from the average person on a scale that gets flatter past 1.5 and 8.5. The overall score is the average of the four by weight, so it always lies between the lowest and the highest one. 95 of 100 people are between 3 and 7.7. In dimorphism the lower half is set by the other group: its average lands at about 1.5. Harmony is the average of a front and a side score in the same way.
+Every pillar is a distance from the average person on a scale that gets flatter past 1.5 and 8.5. The overall score is the average of the four by weight, so it always lies between the lowest and the highest one. 95 of 100 people are between 3.2 and 7.6. In dimorphism the average woman gets about 1.5 on the scale for men, and the other way round. On 100 rated faces it goes along with how masculine or feminine people found them at 0.67 for men and 0.56 for women. Harmony is the average of a front and a side score in the same way.
 
 **One wrong point:** a point can be part of six measurements, so one mistake used to look like six flaws. Each photo is now also scored without each point, and one point can only cost a little. If it changes a lot, the page asks to check it. A nose that looks too short from the side means the head was turned, and then the side counts less.
 

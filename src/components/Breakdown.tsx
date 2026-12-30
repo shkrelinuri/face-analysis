@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { amount } from '../account/words'
 import { DEFINITIONS, GROUPS, NORWOOD, normFor, type Group, type Reference, type View } from '../face/measure'
-import { FEATURE_SHARE, REGION, REGIONS, SHARP, VIEW_SHARE, closeness, pull, scale, scoredFrom, typical, type Pillar, type Rating } from '../face/pillars'
+import { AREAS, FEATURE_SHARE, SHARP, VIEW_SHARE, closeness, pull, scale, scoredFrom, type Pillar, type Rating } from '../face/pillars'
 import { Range, grade, verdict } from './Explore'
 import { level } from './PillarRows'
 
 type Row = { id: string; label: string; value: string; z?: number; mark: string; tone: string; /** For sorting: higher is better. */ good: number; text: string }
-type Part = { id: string; title: string; view?: View; mark: string; tone: string; rows: Row[]; note?: string }
+type Part = { id: string; title: string; view?: View; mark: string; tone: string; rows: Row[]; note?: string; /** How much it counts next to the others. */ share?: number }
 type Props = { pillar: Pillar; rating: Rating; readings: Record<string, number>; reference: Reference; spots: number | null; stage: number | null; asymmetry: number | null }
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
@@ -38,14 +38,16 @@ function partsOf({ pillar, rating, readings, reference, spots, stage, asymmetry 
     if (value === undefined) return []
     return [{ id: view + id, title: label, view, mark: `${value}%`, tone: grade(value), rows: items.filter((item) => item.view === view && item.group === id).map((item) => { const match = Math.round(closeness(item, reference)); return row(item.id, `${match}%`, grade(match), match) }) }]
   }))
-  const convert = pillar === 'dimorphism' ? typical : scale
-  const groups = pillar === 'dimorphism' ? REGIONS.map(({ id, label }) => [id, label, Object.keys(REGION).filter((key) => REGION[key] === id)] as const) : EDGES
-  return groups.flatMap(([id, title, ids]): Part[] => {
-    const own = items.filter((item) => (ids as readonly string[]).includes(item.id) && (pillar === 'dimorphism' || SHARP[item.id]))
-    if (!own.length) return []
-    const pulls = own.map((item) => pull(pillar, item.id, item.z!, reference)!)
-    const score = convert(mean(pulls))
-    return [{ id, title, mark: score.toFixed(1), tone: level(score), rows: own.map((item, index) => { const one = convert(pulls[index]); return row(item.id, one.toFixed(1), level(one), one) }) }]
+  const measured = (ids: readonly string[]) => items.filter((item) => ids.includes(item.id) && pull(pillar, item.id, item.z!, reference) !== undefined)
+    .map((item) => { const score = scale(pull(pillar, item.id, item.z!, reference)!); return row(item.id, score.toFixed(1), level(score), score) })
+  if (pillar === 'dimorphism') return AREAS.flatMap(({ id, label, share, from }): Part[] => {
+    const score = rating.areas[id]
+    return score === undefined ? [] : [{ id, title: label, share, mark: score.toFixed(1), tone: level(score), rows: measured(from) }]
+  })
+  return EDGES.flatMap(([id, title, ids]): Part[] => {
+    const rows = measured(ids.filter((key) => SHARP[key]))
+    const score = rows.length && mean(rows.map(({ good }) => good))
+    return rows.length ? [{ id, title, mark: score.toFixed(1), tone: level(score), rows }] : []
   })
 }
 
@@ -61,7 +63,7 @@ export function Breakdown(props: Props) {
     <div className="groups">
       {own.map((part) => (
         <details key={part.id} open>
-          <summary><span>{part.title}</span><b className={`mark ${part.tone}`}>{part.mark}</b></summary>
+          <summary><span>{part.title}{part.share && <small>counts {part.share}</small>}</span><b className={`mark ${part.tone}`}>{part.mark}</b></summary>
           {part.note && <p className="small">{part.note}</p>}
           <ul className="measures">
             {part.rows.map((item) => (

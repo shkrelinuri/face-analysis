@@ -1,7 +1,7 @@
 import { BODY_SHARE } from '../face/body'
 import { DIFFERENT } from '../face/averages'
 import { DEFINITIONS, SOURCES, STUDIES } from '../face/measure'
-import { FEATURE_SHARE, SHARES, VIEW_SHARE, type Pillar } from '../face/pillars'
+import { AREAS, FEATURE_SHARE, SHARES, VIEW_SHARE, type Pillar } from '../face/pillars'
 import { accountsOn } from '../account/account'
 
 const SCORED = DEFINITIONS.filter(({ norm }) => norm).length
@@ -16,7 +16,7 @@ export function Method({ onStart }: { onStart: () => void }) {
         <div>
           <h2>The scale</h2>
           <p>Every pillar goes from 0 to 10, and 5 is the average person. Past 8.5 and below 1.5 the steps get smaller, so each point is harder to reach than the one before, and the scale ends at 9.6 and 0.4, because no face is flawless. About a quarter of people are above 7 in a pillar, and one in ten above 8.8.</p>
-          <p>The overall score is the average of the four pillars. Few people are strong in all of them, so it stays closer to 5: 95 of 100 people are between 3 and 7.7. 6 is about the top 40%, 7 the top 15%, 8 about 1 in 60 and 8.5 about 1 in 600. A 9 is about 1 in 20,000, so in practice the scale runs from 1 to 9. The rare end is an estimate from mixing the faces behind the averages, not a count of people.</p>
+          <p>The overall score is the average of the four pillars. Few people are strong in all of them, so it stays closer to 5: 95 of 100 people are between 3.2 and 7.6. 6 is about the top 40%, 7 the top 12%, 8 about 1 in 100 and 8.5 about 1 in 1,000. A 9 is about 1 in 20,000, so in practice the scale runs from 1 to 9. The rare end is an estimate from mixing the faces behind the averages, not a count of people.</p>
           <p>A face where every measurement is exactly average is not a 5. Almost nobody has that, and it is seen as attractive, so it lands around 7.</p>
           <h2>Before anything is measured</h2>
           <p>The face model also reads how deep each point lies. With that, a head that leans forward or back is leveled first, and the stretch of a close selfie is taken out when the camera distance is known. Many phones write it into the photo, and you can also choose it yourself. On a 3D head seen from known positions, this cut the error of a 15° tilt by about a third and that of a photo from 40 cm by almost half. Symmetry is measured after turning the face straight.</p>
@@ -30,7 +30,9 @@ export function Method({ onStart }: { onStart: () => void }) {
           <h2>Angularity, {weight('angularity')}</h2>
           <p>How clearly the edges of the lower face show from the side: the jaw angle, the chin projection, and the angle and length of the line under the chin. How wide a jaw is says something else, so it counts in Dimorphism. It is the same for men and women. Lean cheeks and cheekbones would belong here too, but points on a photo can't show them reliably, so they are left out. Without a side photo there is no score here.</p>
           <h2>Dimorphism, {weight('dimorphism')}</h2>
-          <p>Uses the measurements where men and women differ clearly, such as the jaw, the brows, the nose bridge and the lower face. They are first joined into four parts, jaw, lower face, brows and nose, so three brow values can't outvote the jaw. The bigger the difference between men and women, the more a part counts. Above 5 the score says how rare a face is. Below 5 it says how close it is to the average of the other group, which lands at about 1.5, so an ordinary man or woman does not get a very low score. A <a href="https://doi.org/10.1146/annurev.psych.57.102904.190208">review of the research</a> found that typical features are attractive in general, more clearly in women than in men. The 100 rated faces used as a check say the same, so this pillar counts more for women.</p>
+          <p>Seven areas are rated on their own, and the score is their average. The bones count most: {AREAS.map(({ label, share }) => `${label.toLowerCase()} ${share}`).join(', ')}. In each area 5 is the average man or woman, higher is more typical, and what differs more between men and women counts more. The average woman gets about 1.5 on the scale for men, and the other way round.</p>
+          <p>The areas were checked with 100 faces that people had rated for how masculine or feminine they look. The front values go along with those ratings at 0.67 for men and 0.56 for women, clearly better than the version before. Brow thickness, hair and a beard would belong here too, but the points can't show them.</p>
+          <p>A <a href="https://doi.org/10.1146/annurev.psych.57.102904.190208">review of the research</a> found that typical features are attractive in general, more clearly in women than in men. The 100 rated faces used as a check say the same, so this pillar counts more for women.</p>
           <h2>The overall score</h2>
           <p>The average of the four pillars, by their weight. It always lies between the lowest and the highest one. The weights were chosen for this app.</p>
           <h2>Men and women</h2>

@@ -8,7 +8,7 @@ import { hairStage, readFrontHair, readSideHair } from '../src/face/hair.ts'
 import { faceSide, headBox, readProfile } from '../src/face/profile.ts'
 import { FOUND, SIZE, back, findIn, forth, readNetwork, upright } from '../src/face/sidenet.ts'
 import { readSkin, skinScore } from '../src/face/skin.ts'
-import { REGION, SHARP, VIEW_SHARE, APART, PILLARS, SHARES, doubts, impacts, rate, rateSaved, oneIn, scale, skinAt, typical, standing, symmetryAt, together, type Scored } from '../src/face/pillars.ts'
+import { AREAS, DIFFER, SHARP, VIEW_SHARE, APART, PILLARS, SHARES, doubts, impacts, rate, rateSaved, oneIn, scale, skinAt, standing, symmetryAt, together, type Scored } from '../src/face/pillars.ts'
 
 const load = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))
 /** A drawn head that looks to the right. The outline tests build a whole head around it. */
@@ -130,8 +130,8 @@ test('every point is harder to reach than the one before', () => {
   assert.ok(steps.every((step, index) => step > 0 && step <= (steps[index - 1] ?? 9)), `${steps}`)
   assert.ok(scale(20) <= 9.6 && scale(-20) >= 0.4)
   assert.equal(standing({ above: 99, overall: 9 }), 'About 1 in 20,000')
-  assert.equal(standing({ above: 97, overall: 8 }), 'About 1 in 60')
-  assert.ok(oneIn(8.5) > 400 && oneIn(8.5) < 900 && oneIn(8.8) >= 2000 && oneIn(8.8) <= 3000)
+  assert.equal(standing({ above: 97, overall: 8 }), 'About 1 in 100')
+  assert.ok(oneIn(8.5) > 600 && oneIn(8.5) < 1500 && oneIn(8.7) >= 2000 && oneIn(8.7) <= 3000)
   assert.equal(standing({ above: 91 }), 'Top 9%')
   assert.equal(standing({ above: 31 }), 'Higher than 30% of people')
 })
@@ -142,7 +142,7 @@ test('average people get about 5, an all average face about 7, and only near per
     const { overall } = rate(person(0, reference), reference, plain)
     assert.ok(overall >= 6.2 && overall <= 7.6, `${reference} ${overall}`)
     const best = person(0, reference).map((item) => {
-      const sign = SHARP[item.id]?.sign ?? Math.sign(APART[item.id] ?? 0) * (reference === 'male' ? 1 : -1)
+      const sign = SHARP[item.id]?.sign ?? Math.sign(DIFFER[item.id] ?? 0) * (reference === 'male' ? 1 : -1)
       return { ...item, z: 1.2 * sign, score: matchFor(1.2 * sign) }
     })
     assert.ok(rate(best, reference, { marks: 0, asymmetry: 0.2, hair: 0 }).overall > 8.8, reference)
@@ -169,12 +169,14 @@ test('harmony is the average of the front and the side, and shows what each is m
   assert.deepEqual(Object.keys(parts.side).sort(), ['head', 'jaw', 'mouth', 'nose', 'profile'])
 })
 
-test('every part of the face has one vote in dimorphism, and width is not sharpness', () => {
-  assert.deepEqual(Object.keys(APART).filter((id) => !REGION[id]), [])
-  const only = (region: string) => rate(person(0).map((item) => (REGION[item.id] === region ? { ...item, z: 1.5 * Math.sign(APART[item.id]) } : item)), 'male').pillars.dimorphism!
-  assert.ok(Math.abs(only('brows') - only('jaw')) < 1, `${only('brows')} ${only('jaw')}`)
+test('dimorphism is the average of its areas, and width is not sharpness', () => {
+  for (const { from } of AREAS) assert.ok(from.every((id) => DIFFER[id]), `${from}`)
+  const { areas, pillars } = rate(person(0.4), 'male')
+  const total = AREAS.reduce((sum, { share }) => sum + share, 0)
+  assert.ok(Math.abs(AREAS.reduce((sum, { id, share }) => sum + areas[id]! * share, 0) / total - pillars.dimorphism!) < 0.1)
   const wide = person(0).map((item) => (item.id === 'jawWidth' ? { ...item, z: 2 } : item))
   assert.equal(rate(wide, 'male').pillars.angularity, rate(person(0), 'male').pillars.angularity)
+  assert.ok(rate(wide, 'male').areas.jaw! > 5)
 })
 
 test('one wrong point costs little, is named, and counts once', () => {
@@ -210,7 +212,7 @@ test('a background moves only the few averages that differ, and only halfway', (
 
 test('dimorphism goes up toward the average of the own group', () => {
   // A man with values further from the average of women scores higher, and the other way round.
-  const toward = (reference: 'male' | 'female', sign: 1 | -1) => rate(person(0, reference).map((item) => ({ ...item, z: sign * Math.sign(APART[item.id] ?? 0) })), reference).pillars.dimorphism!
+  const toward = (reference: 'male' | 'female', sign: 1 | -1) => rate(person(0, reference).map((item) => ({ ...item, z: sign * Math.sign(DIFFER[item.id] ?? 0) })), reference).pillars.dimorphism!
   assert.ok(toward('male', 1) > 6 && toward('male', -1) < 4)
   assert.ok(toward('female', -1) > 6 && toward('female', 1) < 4)
 })
@@ -410,9 +412,8 @@ test('a low dimorphism means close to the average of the other group', () => {
   for (const [reference, other] of [['male', 'female'], ['female', 'male']] as const) {
     const items = DEFINITIONS.filter((item) => item.norm).map(({ id, view, group, norm }) => { const z = (norm![other].mean - norm![reference].mean) / norm![reference].sd; return { id, view, group, z, score: matchFor(z) } })
     const { dimorphism } = rate(items, reference).pillars
-    assert.ok(Math.abs(dimorphism! - 1.5) < 0.7, `${reference} ${dimorphism}`)
+    assert.ok(dimorphism! > 0.8 && dimorphism! < 2.5, `${reference} ${dimorphism}`)
   }
-  assert.ok(typical(-0.7) > 3.5 && typical(0) === 5 && typical(1) === scale(1))
 })
 
 test('ears count only when they can be seen, and never as masculine or feminine', () => {
