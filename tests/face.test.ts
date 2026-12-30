@@ -8,7 +8,7 @@ import { hairStage, readFrontHair, readSideHair } from '../src/face/hair.ts'
 import { faceSide, headBox, readProfile } from '../src/face/profile.ts'
 import { FOUND, SIZE, back, findIn, forth, readNetwork, upright } from '../src/face/sidenet.ts'
 import { readSkin, skinScore } from '../src/face/skin.ts'
-import { REGION, SHARP, VIEW_SHARE, APART, PILLARS, SHARES, doubts, impacts, rate, rateSaved, scale, skinAt, standing, symmetryAt, together, type Scored } from '../src/face/pillars.ts'
+import { REGION, SHARP, VIEW_SHARE, APART, PILLARS, SHARES, doubts, impacts, rate, rateSaved, scale, skinAt, typical, standing, symmetryAt, together, type Scored } from '../src/face/pillars.ts'
 
 const load = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))
 /** A drawn head that looks to the right. The outline tests build a whole head around it. */
@@ -401,4 +401,13 @@ test('a thin neck costs points, a normal one does not, and an unread neck is not
   assert.ok(neck(mean / 100)! > 95)
   assert.ok(neck(0.5)! < 40)
   assert.equal(neck(0.87, ['neckL']), undefined)
+})
+
+test('a low dimorphism means close to the average of the other group', () => {
+  for (const [reference, other] of [['male', 'female'], ['female', 'male']] as const) {
+    const items = DEFINITIONS.filter((item) => item.norm).map(({ id, view, group, norm }) => { const z = (norm![other].mean - norm![reference].mean) / norm![reference].sd; return { id, view, group, z, score: matchFor(z) } })
+    const { dimorphism } = rate(items, reference).pillars
+    assert.ok(Math.abs(dimorphism! - 1.5) < 0.7, `${reference} ${dimorphism}`)
+  }
+  assert.ok(typical(-0.7) > 3.5 && typical(0) === 5 && typical(1) === scale(1))
 })

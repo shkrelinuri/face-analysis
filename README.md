@@ -38,7 +38,7 @@ Eleven are shown but not scored, because they say the same as another one or are
 | Angularity | 20% | 10% | jaw angle, chin projection, line under the chin, all from the side photo |
 | Dimorphism | 15% | 30% | the values where men and women differ by at least 0.6 standard deviations, joined into jaw, lower face, brows and nose |
 
-Every pillar is a distance from the average person on a scale that gets flatter past 1.5 and 8.5. The overall score is the average of the four by weight, so it always lies between the lowest and the highest one. 95 of 100 people are between 2.7 and 7.8. Harmony is the average of a front and a side score in the same way.
+Every pillar is a distance from the average person on a scale that gets flatter past 1.5 and 8.5. The overall score is the average of the four by weight, so it always lies between the lowest and the highest one. 95 of 100 people are between 3 and 7.7. In dimorphism the lower half is set by the other group: its average lands at about 1.5. Harmony is the average of a front and a side score in the same way.
 
 **One wrong point:** a point can be part of six measurements, so one mistake used to look like six flaws. Each photo is now also scored without each point, and one point can only cost a little. If it changes a lot, the page asks to check it. A nose that looks too short from the side means the head was turned, and then the side counts less.
 

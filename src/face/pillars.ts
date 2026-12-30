@@ -60,6 +60,16 @@ export function scale(z: number) {
   const far = Math.abs(z) * STEP
   return 5 + Math.sign(z) * (far <= EDGE ? far : EDGE + (5 - EDGE) * (1 - Math.exp(-(far - EDGE) / (5 - EDGE))))
 }
+/**
+ * How far the average woman is from the average man, and the other way round, in the same steps. Measured on the 239
+ * faces, scored once as men and once as women.
+ */
+const OTHER = 2.04
+/**
+ * The scale for dimorphism. Below 5 it says how close a face is to the average of the other group, which lands at 1.5.
+ * Rarity alone would give an ordinary man a 2.9, although real women are still far away from him.
+ */
+export const typical = (z: number) => scale(z < 0 ? (z * EDGE) / (OTHER * STEP) : z)
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 type Part = [value: number | undefined, weight: number]
 const known = (parts: Part[]) => parts.filter((part): part is [number, number] => part[0] !== undefined)
@@ -229,14 +239,14 @@ function exact(items: Scored[], reference: Reference, { marks, hair, asymmetry }
   // Every score is the average of the ones right below it, so each number can be explained by the next.
   const scores: Partial<Record<Pillar, number>> = {
     harmony: weighted([[score(views.front), VIEW_SHARE.front], [score(views.side), isTurned(items) ? TURNED_SHARE : VIEW_SHARE.side]]),
-    features: score(pillars.features), angularity: score(pillars.angularity), dimorphism: score(pillars.dimorphism),
+    features: score(pillars.features), angularity: score(pillars.angularity), dimorphism: pillars.dimorphism === undefined ? undefined : typical(pillars.dimorphism),
   }
   return { views, features, pillars, scores, overall: overallOf(scores, reference) }
 }
 /** The plain average of the four scores, by their weight. So it always lies between the lowest and the highest one. */
 const overallOf = (scores: Partial<Record<Pillar, number>>, reference: Reference) => weighted(PILLARS.map(({ id }) => [scores[id], SHARES[reference][id]])) ?? 5
 /** Average and spread of the overall score of the people behind the averages. */
-const PEOPLE = [5.6, 1.3] as const
+const PEOPLE = [5.7, 1.2] as const
 
 /** The same for harmony. */
 const EVEN = [5.8, 2] as const
