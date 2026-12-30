@@ -6,7 +6,7 @@ import type { Point, Points } from './measure.ts'
 /** Width and height of the picture it reads. */
 export const SIZE = 128
 const HALF = SIZE / 2
-export const FOUND = ['glabella', 'nasion', 'dorsum', 'noseTip', 'columella', 'noseBase', 'lipUpper', 'stomion', 'lipLower', 'chinFold', 'pogonion', 'menton', 'throat', 'crown', 'occiput', 'nape', 'alar', 'gonion', 'tragus'] as const
+export const FOUND = ['glabella', 'nasion', 'dorsum', 'noseTip', 'columella', 'noseBase', 'lipUpper', 'stomion', 'lipLower', 'chinFold', 'pogonion', 'menton', 'throat', 'crown', 'occiput', 'nape', 'alar', 'gonion', 'tragus', 'eyeFront', 'eyeOuter', 'lowerLid', 'mouthCorner', 'earTop', 'earBack', 'earLow'] as const
 export type Guess = Record<string, Point & { /** How sure the network is, 0 to 1. */ sure: number }>
 
 type Layer = { reach: number; from: number; to: number; weights: Float32Array; bias: Float32Array }

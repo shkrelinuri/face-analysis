@@ -1,7 +1,7 @@
 import numpy as np,cv2,pickle,glob,time,sys,os,threading,queue
 import jax,jax.numpy as jnp,optax
 cv2.setNumThreads(1)
-S=128;H=64;K=19;NA,ME=1,11
+S=128;H=64;K=26;NA,ME=1,11
 def aug(r,item):
     im=cv2.imdecode(item[0],1).astype(np.float32);m=cv2.imdecode(item[1],0).astype(np.float32)/255;p=item[2]
     if r.random()<.5:
@@ -92,6 +92,6 @@ if __name__=='__main__':
         x,q,w=Q.get();P,st,os_,l=step(P,st,os_,x,q,w);ls.append(float(l))
         if i%250==249:
             more();R=decode(np.array(ev(P,st,VX)));E=[np.hypot(*(R[b,:,:2]-VB[b][1]).T) for b in range(200) if VB[b][2][18]>0];W=[VB[b][2]>0 for b in range(200) if VB[b][2][18]>0];E=np.array(E);W=np.array(W)
-            print(i+1,round(time.time()-t0),'loss %.2f'%np.mean(ls[-250:]),'med px ear %.2f jaw %.2f chin %.2f nasion %.2f'%tuple(np.median(E[W[:,k],k]) for k in(18,17,11,1)),'p90 ear %.2f jaw %.2f'%tuple(np.percentile(E[W[:,k],k],90) for k in(18,17)),'data',len(data),'wrong-way conf %.2f'%np.mean([R[b,:,2].mean() for b in range(200) if VB[b][2][18]<0]),flush=True)
+            print(i+1,round(time.time()-t0),'loss %.2f'%np.mean(ls[-250:]),'med px ear %.2f jaw %.2f chin %.2f nasion %.2f'%tuple(np.median(E[W[:,k],k]) for k in(18,17,11,1)),'new '+' '.join('%.2f'%np.median(E[W[:,k],k]) for k in range(19,26)),'p90 ear %.2f jaw %.2f'%tuple(np.percentile(E[W[:,k],k],90) for k in(18,17)),'data',len(data),'wrong-way conf %.2f'%np.mean([R[b,:,2].mean() for b in range(200) if VB[b][2][18]<0]),flush=True)
             pickle.dump((jax.tree.map(np.array,P),jax.tree.map(np.array,st)),open(out,'wb'))
             if time.time()-t0>T:break

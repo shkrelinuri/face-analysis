@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GROUPS, NORWOOD, SOURCES, type Group, type Measured, type Point, type Reference, type View } from '../face/measure'
-import { AREAS, PILLARS, VIEW_SHARE, impacts, pull, rateSaved, standing, type Doubt, type Extras, type Pillar, type Rating } from '../face/pillars'
+import { AREAS, EDGES, PILLARS, VIEW_SHARE, impacts, pull, rateSaved, standing, type Doubt, type Extras, type Pillar, type Rating } from '../face/pillars'
 import { wholePoint } from '../face/points'
 import { FREE_GROUPS, PRICE, accountsOn, addCelebrity, addWithCover, updateCelebrity, sendCelebrity, type Account, type Celebrity, type CelebrityText, type Report } from '../account/account'
 import { Compare, ofStar } from '../account/Compare'
@@ -57,8 +57,9 @@ type Props = {
   onCelebrities: (id?: string) => void
 }
 
-/** The order of the areas in dimorphism. */
+/** The order of the parts in dimorphism and angularity. */
 const areaOf = (id: string) => AREAS.findIndex(({ from }) => from.includes(id))
+const edgeOf = (id: string) => EDGES.findIndex(({ from }) => from[id])
 const signed = (points: number) => `${points > 0 ? '+' : '\u2212'}${Math.abs(points).toFixed(2)}`
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`
 
@@ -88,7 +89,7 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
   const weakest = PILLARS.filter(({ id }) => rating.pillars[id] !== undefined).sort((a, b) => rating.pillars[a.id]! - rating.pillars[b.id]!)[0]
   const about = PILLARS.find(({ id }) => id === pillar)!
   const inPillar = pillar === 'harmony' ? measured
-    : pillar === 'features' ? [] : measured.filter((item) => pull(pillar, item.id, item.z ?? 0, reference) !== undefined).sort((a, b) => (pillar === 'dimorphism' ? areaOf(a.id) - areaOf(b.id) : 0))
+    : pillar === 'features' ? [] : measured.filter((item) => pull(pillar, item.id, item.z ?? 0, reference) !== undefined).sort((a, b) => (pillar === 'dimorphism' ? areaOf(a.id) - areaOf(b.id) : edgeOf(a.id) - edgeOf(b.id)))
 
   // Front and side are looked at one at a time, each with its own photo, numbers and lines.
   const views = (['front', 'side'] as const).filter((id) => inPillar.some((item) => item.view === id))
@@ -232,7 +233,7 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
             })}
           </div>
         )}
-        {pillar === 'dimorphism' && <ul className="areas">{AREAS.filter(({ id }) => rating.areas[id] !== undefined).map(({ id, label: name, share }) => <li key={id}><span>{name}<small>counts {share}</small></span><b className={`mark ${level(rating.areas[id]!)}`}>{rating.areas[id]!.toFixed(1)}</b></li>)}</ul>}
+        {(pillar === 'dimorphism' || pillar === 'angularity') && <ul className="areas">{(pillar === 'dimorphism' ? AREAS.map((area) => ({ ...area, score: rating.areas[area.id] })) : EDGES.map((edge) => ({ ...edge, score: rating.edges[edge.id] }))).flatMap(({ id, label: name, share, score }) => (score === undefined ? [] : [<li key={id}><span>{name}<small>counts {share}</small></span><b className={`mark ${level(score)}`}>{score.toFixed(1)}</b></li>]))}</ul>}
         {pillar !== 'features' && <Explore key={pillar + start} pillar={pillar} items={items} view={view} views={views} onView={chooseView} onMove={onMove} onReset={onReset}
           scores={[['Overall', rating.overall], pillar === 'harmony' ? [`${view === 'front' ? 'Front' : 'Side'} harmony`, rating.views[view]] : [about.label, rating.pillars[pillar]]]} photos={photos} reference={reference} start={start} locked={isLocked} effect={effectOf} onPass={onPass} onFix={onFix}>{compare}{origin}</Explore>}
 
@@ -248,7 +249,7 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
                     <div><dt>Red spots</dt><dd>{percent(skin.red)}</dd></div>
                     <div><dt>Spots on the forehead</dt><dd>{percent(skin.forehead)}</dd></div>
                     <div><dt>Spots on the cheeks</dt><dd>{percent(skin.cheeks)}</dd></div>
-                    <div><dt>Under the eyes</dt><dd>{Math.abs(skin.underEyes) < 0.03 ? 'Same as the cheeks' : `${Math.round(Math.abs(skin.underEyes) * 100)}% ${skin.underEyes > 0 ? 'darker' : 'lighter'}`}</dd></div>
+                    <div><dt>Under the eyes, not scored</dt><dd>{Math.abs(skin.underEyes) < 0.03 ? 'Same as the cheeks' : `${Math.round(Math.abs(skin.underEyes) * 100)}% ${skin.underEyes > 0 ? 'darker' : 'lighter'}`}</dd></div>
                   </dl>
                 ) : <p>Not scored, because the face in the front photo is too small or too blurry.</p>}
                 <p className="small">Only small round spots on clear skin are scored. Hair, lines, glasses and shadows are left out, and skin tone does not matter. Light, makeup and camera filters do. Many phones smooth the skin by themselves. This is not a medical check.</p>

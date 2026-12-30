@@ -1,4 +1,5 @@
 import { headFrame, type Point, type Points } from './measure.ts'
+import { SIDE_INNER, innerPoints } from './points.ts'
 
 // Finds profile points on the outline of a head seen from the side. The outline is exact, but it can't tell a
 // collar from a chin or see the ear. So a small network (sidenet.ts) says roughly where every point is, and the
@@ -212,11 +213,12 @@ export function readProfile(mask: PersonMask, known?: Facing, seen?: Points): Pr
   const right = known === 'left' ? null : readFacingRight(mask)
   const left = known === 'right' ? null : readFacingRight(flipped())
   if (!right && !left) return null
-  if (right && (!left || right.quality >= left.quality)) return { points: { ...right.points, ...skull(right, right.points) }, facing: 'right' }
-  return { points: across({ ...left!.points, ...skull(left!, left!.points) }), facing: 'left' }
+  const whole = (reading: Reading) => ({ ...reading.points, ...innerPoints(reading.points), ...skull(reading, reading.points) })
+  if (right && (!left || right.quality >= left.quality)) return { points: whole(right), facing: 'right' }
+  return { points: across(whole(left!)), facing: 'left' }
 }
 
-const INSIDE = ['alar', 'gonion', 'tragus']
+const INSIDE = ['alar', 'gonion', 'tragus', ...SIDE_INNER]
 const SKULL = ['crown', 'occiput', 'nape']
 const NOSE = ['noseTip', 'columella']
 /** How far outline and network may be apart, as a share of the face height. The nose tip is the easiest to see. */

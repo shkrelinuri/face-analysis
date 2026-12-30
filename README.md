@@ -1,6 +1,6 @@
 # FaceScore
 
-Measures a face from a front and a side photo, takes 85 measurements of the face and skull, compares them with the averages of real faces, and gives a score out of 10 with four pillars behind it. Everything runs in the browser, and photos stay on the device unless a signed-in person saves them.
+Measures a face from a front and a side photo, takes 98 measurements of the face and skull, compares them with the averages of real faces, and gives a score out of 10 with four pillars behind it. Everything runs in the browser, and photos stay on the device unless a signed-in person saves them.
 
 **[Try it in your browser](https://shkrelinuri.github.io/facescore/)**
 
@@ -11,34 +11,34 @@ Measures a face from a front and a side photo, takes 85 measurements of the face
 | Category | Measurements | Scored | Examples |
 | --- | --- | --- | --- |
 | Proportions | 12 | 12 | facial thirds, face height to width, cheekbones, ears |
-| Eyes and brows | 13 | 10 | spacing, tilt, opening, brow height and length |
-| Nose | 13 | 12 | width, length, bridge, projection, nasofrontal and nasolabial angles |
+| Eyes and brows | 17 | 13 | spacing, tilt, opening, brow height and length, eye depth from the side |
+| Nose | 15 | 14 | width, length, bridge, projection, rotation, nasofrontal and nasolabial angles |
 | Mouth | 13 | 12 | width, fullness, lip projection, E-line |
-| Jaw and chin | 19 | 16 | jaw width, gonial angle, chin width and projection, neck width |
-| Profile | 6 | 5 | convexity, face depth, midface height |
-| Head and skull | 9 | 7 | skull height to length, face compared with skull, skull behind the ear |
+| Jaw and chin | 22 | 19 | jaw width, gonial angle, jaw slope, chin width and projection, neck width |
+| Profile | 7 | 6 | convexity, Z angle, face depth, midface height |
+| Head and skull | 12 | 9 | skull height to length, face compared with skull, ear length and tilt |
 
-Eleven are shown but not scored, because they say the same as another one or are hard to read from a photo. It also reads spots on the skin (only small round ones, so hair, lines and glasses do not count), under-eye darkness, left-right difference, and an estimated Norwood hair stage from both photos.
+Thirteen are shown but not scored, because they say the same as another one or are hard to read from a photo. It also reads spots on the skin (only small round ones, so hair, lines and glasses do not count), under-eye darkness, left-right difference, and an estimated Norwood hair stage from both photos.
 
 ## How it works
 
 1. **Photos:** both the front and the side photo come first. Click a canvas, drop, paste, or use the camera.
 2. **Front points:** [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) reads the face five more times, slightly zoomed and turned, and the readings are averaged. A hair model finds the hairline and a person model finds the neck and the outer edge of the ears. Ears under hair are left out, not guessed. When a collar covers the neck, it looks for where the skin ends.
-3. **Side points:** face models fail at a full side view, so I trained a small network for it (0.4 MB, `src/face/sidenet.ts`). It learned from 40,000 drawings of random 3D heads, no photos, and finds the ear, the jaw corner and 17 more points. `src/face/profile.ts` then traces the outline of the head for the exact place of every point that lies on it. Where the two disagree, such as a nose tip in front of a busy wall, a third look at the colors decides. [How it was made](docs/side-model.md).
-4. **Check:** the page walks through all 73 points one by one, next to an example. Every point can be dragged, with a magnifier. Photos and points are kept in IndexedDB for the tab, so a refresh does not lose them. Points the models only guess, such as the ear and the skull under the hair, are scored only once the person has confirmed them.
+3. **Side points:** face models fail at a full side view, so I trained a small network for it (0.4 MB, `src/face/sidenet.ts`). It learned from 40,000 drawings of random 3D heads, no photos, and finds the ear, the eye, the jaw corner and 23 more points. `src/face/profile.ts` then traces the outline of the head for the exact place of every point that lies on it. Where the two disagree, such as a nose tip in front of a busy wall, a third look at the colors decides. [How it was made](docs/side-model.md).
+4. **Check:** the page walks through all 80 points one by one, next to an example. Every point can be dragged, with a magnifier. Photos and points are kept in IndexedDB for the tab, so a refresh does not lose them. Points the models only guess, such as the ear and the skull under the hair, are scored only once the person has confirmed them.
 5. **Straighten:** `src/face/straight.ts` uses the depth of each point to level a leaning head and to undo the stretch of a close selfie. The camera distance comes from the focal length in the photo or from the person. On a 3D head seen from known positions, the average error fell from 0.55 to 0.35 standard deviations at a 15° tilt, and from 0.76 to 0.42 at 40 cm.
-6. **Compare:** each value is turned into standard deviations from the average for men or women. The averages in `src/face/averages.ts` were read by the app itself, with the same points and corrections as a new photo, so its habits cancel out. A background can be picked, and then 17 averages move halfway toward it. The skull is measured as if the head were level, even in a tilted photo.
+6. **Compare:** each value is turned into standard deviations from the average for men or women. The averages in `src/face/averages.ts` were read by the app itself, with the same points and corrections as a new photo, so its habits cancel out. A background can be picked, and then 18 averages move halfway toward it. The skull is measured as if the head were level, even in a tilted photo.
 7. **Hair:** `src/face/hair.ts` compares the hairline at the temples and in the middle, and checks for hair along the top and back of the skull. The person can correct it.
 8. **Score:** `src/face/pillars.ts` builds four pillars from 0 to 10, where 5 is the average person:
 
 | Pillar | Men | Women | What it uses |
 | --- | --- | --- | --- |
-| Harmony | 40% | 35% | how close all 74 scored values are to the average, 70% front and 30% side |
-| Features | 25% | 25% | spots on the skin, hair, left-right difference |
-| Angularity | 20% | 10% | jaw angle, chin projection, line under the chin, all from the side photo |
+| Harmony | 40% | 35% | how close all 85 scored values are to the average, 60% front and 40% side |
+| Features | 25% | 25% | the condition of the face: spots on the skin, hair, left-right difference |
+| Angularity | 20% | 10% | jaw line, chin and the line under the chin, each rated on its own |
 | Dimorphism | 15% | 30% | seven areas, each rated on its own: jaw and brow ridge first, then face shape, nose, lips, eyes and neck |
 
-Every pillar is a distance from the average person on a scale that gets flatter past 1.5 and 8.5. The overall score is the average of the four by weight, so it always lies between the lowest and the highest one. 95 of 100 people are between 3.2 and 7.6. In dimorphism the average woman gets about 1.5 on the scale for men, and the other way round. On 100 rated faces it goes along with how masculine or feminine people found them at 0.67 for men and 0.56 for women. Harmony is the average of a front and a side score in the same way.
+Every pillar is a distance from the average person on a scale that gets flatter past 1.5 and 8.5. Features and Angularity join their parts and are then compared with how far people usually differ in them, because being ahead in several parts at once is rarer. The overall score is the average of the four by weight, so it always lies between the lowest and the highest one. 95 of 100 people are between 3 and 7.5, and close to 9 is about 1 in 20,000. In dimorphism the average woman gets about 1.5 on the scale for men, and the other way round. On 100 rated faces it goes along with how masculine or feminine people found them at 0.67 for men and 0.56 for women. Harmony is the average of a front and a side score in the same way.
 
 **One wrong point:** a point can be part of six measurements, so one mistake used to look like six flaws. Each photo is now also scored without each point, and one point can only cost a little. If it changes a lot, the page asks to check it. A nose that looks too short from the side means the head was turned, and then the side counts less.
 

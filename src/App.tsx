@@ -16,7 +16,7 @@ import { doubts, rate } from './face/pillars'
 import type { Facing } from './face/profile'
 import { BACKGROUNDS, type Background } from './face/averages'
 import type { Body } from './face/body'
-import { FRONT_POINTS, SIDE_POINTS, frontPoints, wholePoint } from './face/points'
+import { FRONT_POINTS, SIDE_INNER, SIDE_POINTS, frontPoints, innerPoints, wholePoint } from './face/points'
 import { hairStage, type SideHair } from './face/hair'
 import { straightener } from './face/straight'
 import { Celebrities } from './pages/Celebrities'
@@ -64,6 +64,15 @@ function withEars<T extends Front>(front: T): T {
   const { landmarks, width, height, extras } = front.result
   const { earL, earR } = frontPoints(landmarks, width, height, extras)
   return { ...front, points: { ...front.points, earL, earR }, found: { ...front.found, earL, earR }, hidden: [...front.hidden, ...EARS] }
+}
+
+/** The same for side photos from before the eye, the mouth corner and the ear were read. */
+function withInner(side: SidePhoto): SidePhoto {
+  const missing = SIDE_INNER.filter((id) => !side.points[id])
+  if (!missing.length || !side.points.noseTip) return side
+  const average = innerPoints(side.points)
+  const added = Object.fromEntries(missing.map((id) => [id, average[id]]))
+  return { ...side, points: { ...added, ...side.points }, found: { ...added, ...side.found }, hidden: [...side.hidden, ...missing] }
 }
 
 /** Points that are hidden or that nobody has looked at yet. */
@@ -196,7 +205,7 @@ export default function App() {
       if (work) {
         const [first, second] = [show(work.front, one), show(work.side, two)]
         setFront((now) => now ?? (first && withEars(first)))
-        setSide((now) => now ?? second)
+        setSide((now) => now ?? (second && withInner(second)))
         setReference(work.reference)
         setAdult(work.adult)
         setHair(work.hair)
@@ -273,9 +282,9 @@ export default function App() {
         setFront({ ...photo, file, result, points, found: points, crop: cropFront(points, photo), hidden: EARS.filter((id) => !result.extras[id]), seen: [], read, distance: read, credit })
         setHair(undefined)
       } else {
-        const { points, hair: seen, turned, facing } = await analyzeSide(photo.url)
+        const { points, hair: seen, turned, facing, unseen = [] } = await analyzeSide(photo.url)
         release(side)
-        setSide({ ...photo, points, found: points, crop: cropSide(points, photo), hidden: [], seen: [], hair: seen, turned, facing, credit })
+        setSide({ ...photo, points, found: points, crop: cropSide(points, photo), hidden: unseen, seen: [], hair: seen, turned, facing, credit })
         setHair(undefined)
       }
     } catch (error) {
@@ -287,9 +296,9 @@ export default function App() {
   /** Reads the side photo again as facing the other way. */
   const flip = () => attempt('side', async () => {
     if (!side) return
-    const { points, hair: seen, turned, facing } = await analyzeSide(side.url, side.facing === 'left' ? 'right' : 'left')
+    const { points, hair: seen, turned, facing, unseen = [] } = await analyzeSide(side.url, side.facing === 'left' ? 'right' : 'left')
     if (!points.noseTip) throw new Error('No face outline was found on that side. Drag the points instead.')
-    setSide({ ...side, points, found: points, crop: cropSide(points, side), hidden: [], seen: [], hair: seen, turned, facing })
+    setSide({ ...side, points, found: points, crop: cropSide(points, side), hidden: unseen, seen: [], hair: seen, turned, facing })
   })
 
   const clear = () => {
@@ -312,7 +321,7 @@ export default function App() {
     const { result } = report.front
     const skin = await readSkinAgain(report.front.url, result.landmarks).catch(() => undefined)
     setFront(withEars({ ...report.front, result: { ...result, skin }, crop: cropFront(report.front.points, report.front) }))
-    setSide({ ...report.side, crop: cropSide(report.side.points, report.side) })
+    setSide(withInner({ ...report.side, crop: cropSide(report.side.points, report.side) }))
     setHair(report.hair)
     setReference(report.reference)
     setAdult(true)

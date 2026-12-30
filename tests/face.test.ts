@@ -3,16 +3,17 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { DEFINITIONS, GROUPS, SOURCES, angleAt, asymmetry, matchFor, measure, normFor, scoreFor, type Points } from '../src/face/measure.ts'
 import { BACKGROUNDS, DIFFERENT, MOVE } from '../src/face/averages.ts'
-import { FRONT_POINTS, SIDE_POINTS, frontPoints, wholePoint } from '../src/face/points.ts'
+import { FRONT_POINTS, SIDE_INNER, SIDE_POINTS, frontPoints, innerPoints, wholePoint } from '../src/face/points.ts'
 import { hairStage, readFrontHair, readSideHair } from '../src/face/hair.ts'
 import { faceSide, headBox, readProfile } from '../src/face/profile.ts'
 import { FOUND, SIZE, back, findIn, forth, readNetwork, upright } from '../src/face/sidenet.ts'
 import { readSkin, skinScore } from '../src/face/skin.ts'
-import { AREAS, DIFFER, SHARP, VIEW_SHARE, APART, PILLARS, SHARES, doubts, impacts, rate, rateSaved, oneIn, scale, skinAt, standing, symmetryAt, together, type Scored } from '../src/face/pillars.ts'
+import { AREAS, DIFFER, EDGES, FEATURES, FEATURE_SHARE, VIEW_SHARE, APART, PILLARS, SHARES, doubts, impacts, rate, rateSaved, oneIn, scale, skinAt, standing, symmetryAt, together, type Scored } from '../src/face/pillars.ts'
 
 const load = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))
 /** A drawn head that looks to the right. The outline tests build a whole head around it. */
-const side: Points = JSON.parse(readFileSync(new URL('./side-points.json', import.meta.url), 'utf8'))
+const drawn: Points = JSON.parse(readFileSync(new URL('./side-points.json', import.meta.url), 'utf8'))
+const side: Points = { ...innerPoints(drawn), ...drawn }
 const mesh = load('front-points.json').landmarks
 const front = frontPoints(mesh, 900, 1125)
 
@@ -86,7 +87,7 @@ test('a missing pillar passes its weight on instead of counting as zero', () => 
 test('a measurement is not scored while one of its points is only a guess', () => {
   const ids = (guessed: string[]) => measure('side', side, 'male', [], guessed).filter((item) => item.score !== undefined).map((item) => item.id)
   const missing = ids([]).filter((id) => !ids(['tragus', 'gonion', 'alar']).includes(id))
-  assert.deepEqual(missing, ['wingDepth', 'jawAngle', 'middleAngle', 'lowerAngle', 'faceDepth', 'skullHeight', 'faceToSkull', 'behindEar', 'aboveBrows', 'headShape', 'foreheadSlope'])
+  assert.deepEqual(missing, ['wingDepth', 'noseTurn', 'noseOut', 'jawAngle', 'jawPlane', 'chinBack', 'mouthToJaw', 'eyeDepth', 'browOverEye', 'eyeToEar', 'middleAngle', 'lowerAngle', 'faceDepth', 'zAngle', 'skullHeight', 'faceToSkull', 'behindEar', 'aboveBrows', 'headShape', 'foreheadSlope', 'earTilt'])
   assert.equal(measure('side', side, 'male', [], ['gonion']).find((item) => item.id === 'jawAngle')!.unsure, 'gonion')
 })
 
@@ -130,8 +131,8 @@ test('every point is harder to reach than the one before', () => {
   assert.ok(steps.every((step, index) => step > 0 && step <= (steps[index - 1] ?? 9)), `${steps}`)
   assert.ok(scale(20) <= 9.6 && scale(-20) >= 0.4)
   assert.equal(standing({ above: 99, overall: 9 }), 'About 1 in 20,000')
-  assert.equal(standing({ above: 97, overall: 8 }), 'About 1 in 100')
-  assert.ok(oneIn(8.5) > 600 && oneIn(8.5) < 1500 && oneIn(8.7) >= 2000 && oneIn(8.7) <= 3000)
+  assert.equal(standing({ above: 97, overall: 8 }), 'About 1 in 300')
+  assert.ok(oneIn(8.3) > 600 && oneIn(8.3) < 1500 && oneIn(8.5) >= 2000 && oneIn(8.5) <= 3000)
   assert.equal(standing({ above: 91 }), 'Top 9%')
   assert.equal(standing({ above: 31 }), 'Higher than 30% of people')
 })
@@ -140,9 +141,9 @@ test('average people get about 5, an all average face about 7, and only near per
   for (const reference of ['male', 'female'] as const) {
     const plain = { marks: 0.0025, asymmetry: 0.42, hair: 0 }
     const { overall } = rate(person(0, reference), reference, plain)
-    assert.ok(overall >= 6.2 && overall <= 7.6, `${reference} ${overall}`)
+    assert.ok(overall >= 5.8 && overall <= 7.6, `${reference} ${overall}`)
     const best = person(0, reference).map((item) => {
-      const sign = SHARP[item.id]?.sign ?? Math.sign(DIFFER[item.id] ?? 0) * (reference === 'male' ? 1 : -1)
+      const sign = Object.assign({}, ...EDGES.map(({ from }) => from))[item.id] ?? Math.sign(DIFFER[item.id] ?? 0) * (reference === 'male' ? 1 : -1)
       return { ...item, z: 1.2 * sign, score: matchFor(1.2 * sign) }
     })
     assert.ok(rate(best, reference, { marks: 0, asymmetry: 0.2, hair: 0 }).overall > 8.8, reference)
@@ -166,7 +167,7 @@ test('harmony is the average of the front and the side, and shows what each is m
   const { views, pillars, parts } = rate(mixed, 'male')
   assert.ok(Math.abs(pillars.harmony! - (views.front! * VIEW_SHARE.front + views.side! * VIEW_SHARE.side) / 100) < 0.11)
   assert.deepEqual(Object.keys(parts.front).sort(), ['eyes', 'jaw', 'mouth', 'nose', 'proportions'])
-  assert.deepEqual(Object.keys(parts.side).sort(), ['head', 'jaw', 'mouth', 'nose', 'profile'])
+  assert.deepEqual(Object.keys(parts.side).sort(), ['eyes', 'head', 'jaw', 'mouth', 'nose', 'profile'])
 })
 
 test('dimorphism is the average of its areas, and width is not sharpness', () => {
@@ -422,4 +423,23 @@ test('ears count only when they can be seen, and never as masculine or feminine'
   assert.ok(ears([]).value > 0 && ears([]).score !== undefined)
   assert.equal(ears(['earL']).score, undefined)
   assert.equal(APART.earOut, undefined)
+})
+
+test('features and angularity come from their parts, and more spots or a softer jaw lower them', () => {
+  const extras = { marks: 0.002, asymmetry: 0.4, hair: 1 }
+  const { features, edges, pillars } = rate(person(0), 'male', extras)
+  assert.deepEqual(Object.keys(features), [...FEATURES])
+  assert.deepEqual(Object.keys(edges), EDGES.map(({ id }) => id))
+  assert.ok(FEATURES.every((id) => FEATURE_SHARE[id] > 0))
+  assert.ok(rate(person(0), 'male', { ...extras, marks: 0.02 }).pillars.features! < pillars.features!)
+  const soft = person(0).map((item) => (item.id === 'jawAngle' ? { ...item, z: 1.5 } : item))
+  assert.ok(rate(soft, 'male', extras).pillars.angularity! < pillars.angularity!)
+})
+
+test('the points inside the side view get a place on every head, facing either way', () => {
+  const inner = innerPoints(drawn)
+  assert.deepEqual(Object.keys(inner).sort(), [...SIDE_INNER].sort())
+  assert.ok(inner.earTop.y < drawn.tragus.y && inner.earLow.y > drawn.tragus.y && inner.eyeFront.x < drawn.nasion.x)
+  const mirrored = innerPoints(change(drawn, (x, y) => [-x, y]))
+  for (const id of SIDE_INNER) assert.ok(Math.abs(mirrored[id].x + inner[id].x) < 1e-6 && Math.abs(mirrored[id].y - inner[id].y) < 1e-6, id)
 })

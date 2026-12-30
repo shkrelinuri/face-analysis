@@ -79,6 +79,9 @@ export const SIDE_POINTS: PointInfo[] = [
   { id: 'foreheadTop', label: 'Upper forehead', help: 'On the outline, just below the hairline' },
   { id: 'glabella', label: 'Forehead', help: 'The most forward point between the brows' },
   { id: 'nasion', label: 'Nose bridge', help: 'The deepest point of the bridge, near the eye' },
+  { id: 'eyeFront', label: 'Front of the eye', help: 'The most forward point of the eyeball, between the lids' },
+  { id: 'eyeOuter', label: 'Outer eye corner', help: 'Where the lids meet, on the ear side' },
+  { id: 'lowerLid', label: 'Lower lid', help: 'The front edge of the lower lid, right under the eyeball' },
   { id: 'dorsum', label: 'Middle of the bridge', help: 'On the outline, halfway between nose bridge and nose tip' },
   { id: 'noseTip', label: 'Nose tip', help: 'The most forward point of the nose' },
   { id: 'columella', label: 'Under the nose tip', help: 'The most forward point of the strip between the nostrils' },
@@ -86,6 +89,7 @@ export const SIDE_POINTS: PointInfo[] = [
   { id: 'alar', label: 'Nose wing', help: 'Where the nose wing meets the cheek' },
   { id: 'lipUpper', label: 'Upper lip', help: 'The most forward point of the upper lip edge' },
   { id: 'stomion', label: 'Mouth line', help: 'Where the lips meet' },
+  { id: 'mouthCorner', label: 'Mouth corner', help: 'Where the lips end' },
   { id: 'lipLower', label: 'Lower lip', help: 'The most forward point of the lower lip edge' },
   { id: 'chinFold', label: 'Fold above the chin', help: 'The deepest point between lower lip and chin' },
   { id: 'pogonion', label: 'Chin', help: 'The most forward point of the chin' },
@@ -93,6 +97,9 @@ export const SIDE_POINTS: PointInfo[] = [
   { id: 'throat', label: 'Throat corner', help: 'Where the underside of the chin turns into the neck' },
   { id: 'gonion', label: 'Jaw corner', help: 'The corner of the jaw below the ear' },
   { id: 'tragus', label: 'Ear', help: 'The small bump in front of the ear canal' },
+  { id: 'earTop', label: 'Top of the ear', help: 'The highest point of the ear' },
+  { id: 'earBack', label: 'Back of the ear', help: 'The point of the ear furthest back' },
+  { id: 'earLow', label: 'Ear lobe', help: 'The lowest point of the ear lobe' },
   { id: 'occiput', label: 'Back of the head', help: 'The point furthest back. With thick hair, go inward to where the skull is' },
   { id: 'nape', label: 'Nape', help: 'The deepest point between the back of the head and the neck' },
 ]
@@ -102,4 +109,22 @@ export function wholePoint(point: string, view: 'front' | 'side') {
   const list = view === 'front' ? FRONT_POINTS : SIDE_POINTS
   const own = list.find(({ id }) => id === point) ?? list.find(({ id }) => id === `${point}L`)!
   return { id: own.id, name: own.label.replace(', left', '').toLowerCase() }
+}
+
+/** Points inside the outline. When they can't be read, they start where they sit on an average head. */
+export const SIDE_INNER = ['eyeFront', 'eyeOuter', 'lowerLid', 'mouthCorner', 'earTop', 'earBack', 'earLow'] as const
+/** Where they are on an average 3D head that looks to the right, from the nose bridge or the ear. Nose bridge to chin is 1. */
+const AVERAGE: Record<(typeof SIDE_INNER)[number], [from: string, x: number, y: number]> = {
+  eyeFront: ['nasion', -0.084, 0.051], eyeOuter: ['nasion', -0.166, 0.067], lowerLid: ['nasion', -0.097, 0.103], mouthCorner: ['stomion', -0.067, 0.002],
+  earTop: ['tragus', -0.131, -0.251], earBack: ['tragus', -0.253, -0.093], earLow: ['tragus', -0.011, 0.221],
+}
+export function innerPoints(points: Points): Points {
+  const { nasion, menton, noseTip, throat } = points
+  const side = Math.sign(noseTip.x - throat.x) || 1
+  const down = { x: menton.x - nasion.x, y: menton.y - nasion.y }
+  // On the average head the chin sits a little behind the nose bridge.
+  const turn = -0.044 * side
+  const low = { x: down.x * Math.cos(turn) - down.y * Math.sin(turn), y: down.x * Math.sin(turn) + down.y * Math.cos(turn) }
+  const ahead = { x: low.y * side, y: -low.x * side }
+  return Object.fromEntries(SIDE_INNER.map((id) => { const [from, x, y] = AVERAGE[id]; return [id, { x: points[from].x + ahead.x * x + low.x * y, y: points[from].y + ahead.y * x + low.y * y }] }))
 }

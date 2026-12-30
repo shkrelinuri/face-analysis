@@ -1,4 +1,4 @@
-"""Draws random heads from the side, with the 19 points known exactly.
+"""Draws random heads from the side, with the 26 points known exactly.
 python3 heads.py show      a sheet of examples
 python3 heads.py 100 2000  2000 heads with seed 100, saved to d100.pkl"""
 import numpy as np,cv2,sys
@@ -28,12 +28,15 @@ def inside(P,mx,my,soft):
     a=np.zeros((130,130),np.uint8);cv2.fillPoly(a,[np.round(P/10).astype(np.int32)],255);a=cv2.GaussianBlur(a.astype(np.float32)/255,(0,0),max(.1,soft))
     return cv2.remap(a,(mx/10).astype(np.float32),(my/10).astype(np.float32),cv2.INTER_LINEAR)
 
-NAMES=['glabella','nasion','dorsum','noseTip','columella','noseBase','lipUpper','stomion','lipLower','chinFold','pogonion','menton','throat','crown','occiput','nape','alar','gonion','tragus']
+NAMES=['glabella','nasion','dorsum','noseTip','columella','noseBase','lipUpper','stomion','lipLower','chinFold','pogonion','menton','throat','crown','occiput','nape','alar','gonion','tragus','eyeFront','eyeOuter','lowerLid','mouthCorner','earTop','earBack','earLow']
 MIDL=[(931,372),(926,432),(975,508),(1023,592),(1000,628),(963,642),(974,703),(938,738),(966,765),(939,800),(942,852),(905,907),(745,940),(500,20),(153,375),(272,815)]
 allmid=np.where((abs(V0[:,0])<.05)&(np.arange(NV)<11248))[0]
 PV=[[allmid[np.argmin(((mean2[allmid]-p)**2).sum(1))]] for p in MIDL]
 sidev=np.where((N0[:,0]<-.1)&(np.arange(NV)<9409))[0]
 PV+=[[sidev[np.argmin(((mean2[sidev]-(921,618))**2).sum(1))]],[8858,822],[7820]]
+ear=np.array([i for i in range(7420,8150) if V0[i,0]<0 and 425<mean2[i,0]<590 and 450<mean2[i,1]<695])
+ball=np.array([i for i in range(21451,NV) if V0[i,0]<0])
+PV+=[[ball[np.argmax(V0[ball,2])]],[556,2244],[572,578],[145],[ear[np.argmin(mean2[ear,1])]],[ear[np.argmin(mean2[ear,0])]],[ear[np.argmin(((mean2[ear]-(547,680))**2).sum(1))]]]
 def clutter(r,W):
     b=np.ones((W,W,3),np.float32)*r.uniform(0,1,3).astype(np.float32)*r.uniform(.3,1)
     if r.random()<.35:return b*(1+.15*noise(r,W,W,W/2)[...,None])

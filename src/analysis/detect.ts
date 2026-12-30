@@ -1,3 +1,4 @@
+import { SIDE_INNER, innerPoints } from '../face/points'
 import type { FaceLandmarker, FaceLandmarkerResult, ImageSegmenter } from '@mediapipe/tasks-vision'
 import { asymmetry, type Points } from '../face/measure'
 import type { FrontExtras } from '../face/points'
@@ -106,6 +107,9 @@ async function findSidePoints(source: HTMLCanvasElement, mask: { data: Float32Ar
   const left = known === 'right' ? null : look(true)
   return right && (!left || right.sure >= left.sure) ? right : left
 }
+
+/** How sure the network has to be of an eye, mouth or ear point, 0 to 1. */
+const SEEN = 0.4
 
 async function segment(kind: 'person' | 'hair', canvas: HTMLCanvasElement) {
   const result = (await getSegmenter(kind)).segment(canvas)
@@ -497,7 +501,7 @@ export async function analyzeFront(url: string, savedPoints?: () => Promise<Dete
   }
 }
 
-export type SideResult = { width: number; height: number; points: Points; facing?: Facing; hair?: SideHair; /** The head is not fully sideways. */ turned?: boolean }
+export type SideResult = { width: number; height: number; points: Points; facing?: Facing; hair?: SideHair; /** The head is not fully sideways. */ turned?: boolean; /** Points that hair or glasses hide, so they are only a guess. */ unseen?: string[] }
 
 /** Places the side points on the outline of the head. Returns no points when the outline can't be read. */
 export async function analyzeSide(url: string, known?: Facing): Promise<SideResult> {
@@ -536,10 +540,14 @@ export async function analyzeSide(url: string, known?: Facing): Promise<SideResu
     const profile = readProfile({ ...mask, image: head.context.getImageData(0, 0, mask.width, mask.height).data }, side, sure?.points)
     if (!profile && turned) throw new RangeError()
     if (!profile) return nothing
+    // An ear under hair can't be read. It gets an average place and is not scored until the person puts it right.
+    const unseen = SIDE_INNER.filter((id) => !sure || sure.sureOf[id] < SEEN)
+    const average = innerPoints(profile.points)
+    for (const id of unseen) profile.points[id] = average[id]
     const at = (found: typeof mask) => (x: number, y: number) => (x < 0 || y < 0 || x >= found.width || y >= found.height ? 0 : found.data[Math.floor(y) * found.width + Math.floor(x)])
     const hair = readSideHair(at(hairMask), at(mask), profile.points)
     const points = Object.fromEntries(Object.entries(profile.points).map(([id, point]) => [id, { x: area[0] + point.x / zoom, y: area[1] + point.y / zoom }]))
-    return { width, height, points, facing: profile.facing, hair, turned }
+    return { width, height, points, facing: profile.facing, hair, turned, unseen }
   } catch (error) {
     if (error instanceof RangeError) throw new Error('The head is turned toward the camera. Use a photo taken exactly from the side, with only one eye showing.')
     return nothing

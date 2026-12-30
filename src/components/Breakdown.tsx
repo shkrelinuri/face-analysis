@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { amount } from '../account/words'
 import { DEFINITIONS, GROUPS, NORWOOD, normFor, type Group, type Reference, type View } from '../face/measure'
-import { AREAS, FEATURE_SHARE, SHARP, VIEW_SHARE, closeness, pull, scale, scoredFrom, type Pillar, type Rating } from '../face/pillars'
+import { AREAS, EDGES, FEATURE_SHARE, VIEW_SHARE, closeness, pull, scale, scoredFrom, type Pillar, type Rating } from '../face/pillars'
 import { Range, grade, verdict } from './Explore'
 import { level } from './PillarRows'
 
@@ -9,22 +9,23 @@ type Row = { id: string; label: string; value: string; z?: number; mark: string;
 type Part = { id: string; title: string; view?: View; mark: string; tone: string; rows: Row[]; note?: string; /** How much it counts next to the others. */ share?: number }
 type Props = { pillar: Pillar; rating: Rating; readings: Record<string, number>; reference: Reference; spots: number | null; stage: number | null; asymmetry: number | null }
 
-const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 const find = (id: string) => DEFINITIONS.find((item) => item.id === id)!
-const EDGES = [['jaw', 'Jaw corner', ['jawAngle']], ['chin', 'Chin', ['chinAhead']], ['under', 'Under the chin', ['neckAngle', 'throatLength']]] as const
 
 function partsOf({ pillar, rating, readings, reference, spots, stage, asymmetry }: Props): Part[] {
   if (pillar === 'features') {
-    const { skin, hair, symmetry } = rating.features
-    const part = (id: keyof typeof FEATURE_SHARE, title: string, score: number | undefined, label: string, value: string | undefined, text: string): Part => ({
-      id, title, mark: score?.toFixed(1) ?? 'n/a', tone: score === undefined ? '' : level(score),
-      rows: value === undefined || score === undefined ? [] : [{ id, label, value, mark: score.toFixed(1), tone: level(score), good: score, text }],
-      note: value === undefined || score === undefined ? 'Not scored, because the photo did not show it clearly enough.' : undefined,
-    })
+    const part = (id: keyof typeof FEATURE_SHARE, title: string, label: string, value: string | undefined, text: string): Part => {
+      const score = rating.features[id]
+      return {
+        id, title, share: FEATURE_SHARE[id], mark: score?.toFixed(1) ?? 'n/a', tone: score === undefined ? '' : level(score),
+        rows: value === undefined || score === undefined ? [] : [{ id, label, value, mark: score.toFixed(1), tone: level(score), good: score, text }],
+        note: value === undefined || score === undefined ? 'Not scored. The photo did not show it clearly.' : undefined,
+      }
+    }
+    const hairline = stage === null ? undefined : NORWOOD[Math.min(stage, NORWOOD.length - 1)]
     return [
-      part('skin', 'Skin', skin, 'Skin with spots', spots === null ? undefined : `${(spots * 100).toFixed(2)}%`, `Only small round spots count. Lines, beard hair, light and skin tone do not. Skin counts ${FEATURE_SHARE.skin}% of Features.`),
-      ...(reference === 'male' ? [part('hair', 'Hair', hair, 'Hairline', stage === null ? undefined : `Norwood ${NORWOOD[Math.min(stage, NORWOOD.length - 1)].stage}`, `${stage === null ? '' : `${NORWOOD[Math.min(stage, NORWOOD.length - 1)].label}. `}Read from the hairline and the hair on top. Hair counts ${FEATURE_SHARE.hair}% of Features.`)] : []),
-      part('symmetry', 'Symmetry', symmetry, 'Left-right difference', asymmetry === null ? undefined : `${asymmetry.toFixed(1)}%`, `The average is about 0.4%. A turned head adds to it, so symmetry counts only ${FEATURE_SHARE.symmetry}% of Features.`),
+      part('skin', 'Skin', 'Skin with spots', spots === null ? undefined : `${(spots * 100).toFixed(2)}%`, 'Only small round spots count. Lines, beard hair, light and skin tone do not.'),
+      ...(reference === 'male' ? [part('hair', 'Hair', 'Hairline', hairline && `Norwood ${hairline.stage}`, `${hairline?.label ?? ''}. Read from the hairline and the hair on top.`)] : []),
+      part('symmetry', 'Symmetry', 'Left-right difference', asymmetry === null ? undefined : `${asymmetry.toFixed(1)}%`, 'The average is about 0.4%. A turned head adds to it, so it counts least.'),
     ]
   }
   const items = scoredFrom(readings, reference)
@@ -40,15 +41,8 @@ function partsOf({ pillar, rating, readings, reference, spots, stage, asymmetry 
   }))
   const measured = (ids: readonly string[]) => items.filter((item) => ids.includes(item.id) && pull(pillar, item.id, item.z!, reference) !== undefined)
     .map((item) => { const score = scale(pull(pillar, item.id, item.z!, reference)!); return row(item.id, score.toFixed(1), level(score), score) })
-  if (pillar === 'dimorphism') return AREAS.flatMap(({ id, label, share, from }): Part[] => {
-    const score = rating.areas[id]
-    return score === undefined ? [] : [{ id, title: label, share, mark: score.toFixed(1), tone: level(score), rows: measured(from) }]
-  })
-  return EDGES.flatMap(([id, title, ids]): Part[] => {
-    const rows = measured(ids.filter((key) => SHARP[key]))
-    const score = rows.length && mean(rows.map(({ good }) => good))
-    return rows.length ? [{ id, title, mark: score.toFixed(1), tone: level(score), rows }] : []
-  })
+  const list = pillar === 'dimorphism' ? AREAS.map((area) => ({ ...area, score: rating.areas[area.id], ids: area.from })) : EDGES.map((edge) => ({ ...edge, score: rating.edges[edge.id], ids: Object.keys(edge.from) }))
+  return list.flatMap(({ id, label, share, score, ids }): Part[] => (score === undefined ? [] : [{ id, title: label, share, mark: score.toFixed(1), tone: level(score), rows: measured(ids) }]))
 }
 
 /** What one pillar is made of: its parts, and the measurements inside each part. */
