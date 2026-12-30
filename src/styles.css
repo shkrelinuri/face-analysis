@@ -198,7 +198,10 @@ input[type='range'] { width: 100%; height: 30px; margin: 0; accent-color: var(--
 .star-text .lead { color: var(--soft); }
 .star-text .score { margin: 16px 0 6px; }
 .star-text .score strong { font-size: 96px; }
-.match { columns: 2; column-gap: 56px; margin-top: 14px; }
+.parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 56px; margin: 18px 0 28px; }
+.parts h3 { display: flex; align-items: baseline; gap: 10px; }
+.parts small { margin-left: auto; font-weight: 400; color: var(--soft); }
+.match { margin-top: 8px; }
 .match li { display: grid; grid-template-columns: 9em 1fr 3em; gap: 14px; align-items: center; min-height: 42px; break-inside: avoid; }
 .match .bar-track { background: var(--line); }
 .match i { background: var(--accent); }
@@ -759,7 +762,7 @@ tbody tr { border-top: 1px solid var(--line); }
   .slabs li { min-height: 156px; padding: 18px; }
   .slabs strong { font-size: 36px; }
   .fields { grid-template-columns: 1fr; }
-  .match { columns: 1; }
+  .parts { grid-template-columns: 1fr; }
   .star-grid { grid-template-columns: 1fr 1fr; gap: 22px 12px; }
   .star-grid strong { font-size: 32px; }
   .add-star, .owner-note { padding: 22px 18px; }

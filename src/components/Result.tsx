@@ -16,6 +16,7 @@ import { BodyBox } from './BodyBox'
 import { Halves } from './Halves'
 import { HairPicker } from './HairPicker'
 import { KeepBar, type Keep } from './KeepBar'
+import { Parts } from './Parts'
 import { PillarRows, level } from './PillarRows'
 import { Radar } from './Radar'
 import { AddCelebrity, SuggestCelebrity } from './StarForms'
@@ -202,6 +203,7 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
           {pillar === 'harmony' && <Radar groups={rating.groups} chosen={group === 'all' ? undefined : group} onChoose={(id) => { setGroup(id); setStart(undefined) }} />}
         </div>
 
+        {pillar === 'harmony' && <Parts rating={rating} />}
         {pillar === 'harmony' && (
           <div className="tabs" role="group" aria-label="Category">
             {([['all', 'All'], ...GROUPS.map(({ id, label: name }) => [id, name])] as [Group | 'all', string][]).map(([id, name]) => {

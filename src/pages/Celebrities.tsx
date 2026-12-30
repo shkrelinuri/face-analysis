@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { accountsOn, changeCover, deleteCelebrity, type Celebrity, type Submission } from '../account/account'
 import { combined, rateBody } from '../face/body'
 import { Cover } from '../components/Cover'
+import { Parts } from '../components/Parts'
 import { PillarRows } from '../components/PillarRows'
-import { GROUPS, type Reference } from '../face/measure'
+import { type Reference } from '../face/measure'
 import { PILLARS, standing, type Pillar } from '../face/pillars'
 import { Waiting } from './Waiting'
 
@@ -103,11 +104,11 @@ function Star({ star, owner, onBack, onStart, onChanged }: { star: Celebrity; ow
           <p className="score"><strong>{rating.overall.toFixed(1)}</strong><span>out of 10, {standing(rating).replace(/^H/, 'h')}</span></p>
           <PillarRows pillars={rating.pillars} ahead={rating.ahead} reference={star.reference} />
           {total !== undefined && <p className="both">With height and build <b>{total.toFixed(1)}</b> {body.height} cm</p>}
-          <p className="both">Front harmony <b>{rating.views.front?.toFixed(1) ?? 'n/a'}</b> Side harmony <b>{rating.views.side?.toFixed(1) ?? 'n/a'}</b></p>
         </div>
       </div>
-      <h2>Match with the average</h2>
-      <ul className="match">{GROUPS.filter(({ id }) => rating.groups[id] !== undefined).map(({ id, label }) => <li key={id}><span>{label}</span><span className="bar-track"><i style={{ width: `${rating.groups[id]}%` }} /></span><b>{rating.groups[id]}%</b></li>)}</ul>
+      <h2>What harmony is made of</h2>
+      <p>How close each part is to the average of real faces. 100% is exactly average.</p>
+      <Parts rating={rating} />
       <div className="row"><button type="button" className="primary big" onClick={onStart}>Measure my face</button>{links.map(([label, link]) => <a key={label} href={link} rel="noopener">{label}</a>)}</div>
       <p className="small">{photo.front ? `Measured from ${photo.own ? 'the front and side photos' : 'these two photos'}.` : 'Measured from a front and a side photo that are not shown here. The picture above is only the cover.'} An estimate of proportions, not an opinion about the person, who has not endorsed this site.</p>
       {owner && (changing

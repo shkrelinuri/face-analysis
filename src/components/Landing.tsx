@@ -122,7 +122,7 @@ function Pillars({ reference, onMethod }: { reference: Reference; onMethod: () =
   return (
     <section className="page pillars" id="pillars">
       <h2>Four pillars, one score</h2>
-      <p className="lead">Each pillar goes from 0 to 10, and 5 is the average person. The overall score is the average of the four, by their weight. 95 of 100 people are between 2.5 and 8 overall, and the closer to 10, the harder it gets. Harmony has the best support in research, so it weighs most. For women typical features count more than for men, because ratings of real faces show that too.</p>
+      <p className="lead">Each pillar goes from 0 to 10, and 5 is the average person. The overall score is the average of the four, by their weight. 95 of 100 people are between 2.7 and 7.8 overall, and the closer to 10, the harder it gets. Harmony has the best support in research, so it weighs most. For women typical features count more than for men, because ratings of real faces show that too.</p>
       <ol className="slabs">{PILLARS.map(({ id, label, short }) => <li key={id} style={{ flexGrow: Math.max(shares[id], 14) }}><strong>{shares[id]}%</strong><b>{label}</b><span>{short}</span></li>)}</ol>
       <div className="try">
         <div>

@@ -8,7 +8,7 @@ import { hairStage, readFrontHair, readSideHair } from '../src/face/hair.ts'
 import { faceSide, headBox, readProfile } from '../src/face/profile.ts'
 import { FOUND, SIZE, back, findIn, forth, readNetwork, upright } from '../src/face/sidenet.ts'
 import { readSkin, skinScore } from '../src/face/skin.ts'
-import { APART, PILLARS, SHARES, doubts, impacts, rate, rateSaved, scale, skinAt, standing, symmetryAt, together, type Scored } from '../src/face/pillars.ts'
+import { REGION, SHARP, VIEW_SHARE, APART, PILLARS, SHARES, doubts, impacts, rate, rateSaved, scale, skinAt, standing, symmetryAt, together, type Scored } from '../src/face/pillars.ts'
 
 const load = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))
 /** A drawn head that looks to the right. The outline tests build a whole head around it. */
@@ -117,7 +117,7 @@ test('5 is the average on every pillar', () => {
   for (const reference of ['male', 'female'] as const) {
     const { angularity, dimorphism } = rate(person(0, reference), reference).pillars
     // The middle was set on real people, whose values are never all average at once.
-    assert.ok([angularity!, dimorphism!].every((score) => Math.abs(score - 5) < 1.2), `${reference} ${angularity} ${dimorphism}`)
+    assert.ok([angularity!, dimorphism!].every((score) => Math.abs(score - 5) < 0.6), `${reference} ${angularity} ${dimorphism}`)
   }
   assert.ok(skinAt(0) > 1 && Math.abs(skinAt(0.0025)) < 0.3 && skinAt(0.04) < -2)
   assert.ok(Math.abs(symmetryAt(0.0038 * 100)) < 0.01 && symmetryAt(0.2) > 1 && symmetryAt(1) < -1.5)
@@ -139,7 +139,7 @@ test('average people get about 5, an all average face about 7, and only near per
     const { overall } = rate(person(0, reference), reference, plain)
     assert.ok(overall >= 6.2 && overall <= 7.6, `${reference} ${overall}`)
     const best = person(0, reference).map((item) => {
-      const sign = ['jawAngle', 'neckAngle'].includes(item.id) ? -1 : item.id === 'chinAhead' ? 1 : Math.sign(APART[item.id] ?? 0) * (reference === 'male' ? 1 : -1)
+      const sign = SHARP[item.id]?.sign ?? Math.sign(APART[item.id] ?? 0) * (reference === 'male' ? 1 : -1)
       return { ...item, z: 1.2 * sign, score: matchFor(1.2 * sign) }
     })
     assert.ok(rate(best, reference, { marks: 0, asymmetry: 0.2, hair: 0 }).overall > 8.8, reference)
@@ -154,8 +154,24 @@ test('the overall score is the average of the pillars, by weight', () => {
     const { overall, pillars, ahead } = rate(person(z, reference), reference, { marks: 0.001, asymmetry: 0.3, hair: 1 })
     const scores = Object.values(pillars)
     assert.ok(overall >= Math.min(...scores) - 0.05 && overall <= Math.max(...scores) + 0.05, `${overall} ${scores}`)
-    assert.deepEqual(Object.keys(ahead), Object.keys(pillars))
+    assert.deepEqual(Object.keys(ahead).sort(), Object.keys(pillars).sort())
   }
+})
+
+test('harmony is the average of the front and the side, and shows what each is made of', () => {
+  const mixed = person(0).map((item) => (item.view === 'side' ? { ...item, z: 1.2, score: matchFor(1.2) } : item))
+  const { views, pillars, parts } = rate(mixed, 'male')
+  assert.ok(Math.abs(pillars.harmony! - (views.front! * VIEW_SHARE.front + views.side! * VIEW_SHARE.side) / 100) < 0.11)
+  assert.deepEqual(Object.keys(parts.front).sort(), ['eyes', 'jaw', 'mouth', 'nose', 'proportions'])
+  assert.deepEqual(Object.keys(parts.side).sort(), ['head', 'jaw', 'mouth', 'nose', 'profile'])
+})
+
+test('every part of the face has one vote in dimorphism, and width is not sharpness', () => {
+  assert.deepEqual(Object.keys(APART).filter((id) => !REGION[id]), [])
+  const only = (region: string) => rate(person(0).map((item) => (REGION[item.id] === region ? { ...item, z: 1.5 * Math.sign(APART[item.id]) } : item)), 'male').pillars.dimorphism!
+  assert.ok(Math.abs(only('brows') - only('jaw')) < 1, `${only('brows')} ${only('jaw')}`)
+  const wide = person(0).map((item) => (item.id === 'jawWidth' ? { ...item, z: 2 } : item))
+  assert.equal(rate(wide, 'male').pillars.angularity, rate(person(0), 'male').pillars.angularity)
 })
 
 test('one wrong point costs little, is named, and counts once', () => {
