@@ -8,12 +8,12 @@ import { type Reference } from '../face/measure'
 import { PILLARS, standing, type Pillar } from '../face/pillars'
 import { Waiting } from './Waiting'
 
-type Props = { list: Celebrity[]; id?: string; owner: boolean; onOpen: (id?: string) => void; onStart: () => void; onChanged: () => void; onCheck: (sent: Submission) => void }
+type Props = { list: Celebrity[]; state: 'loading' | 'here' | 'missing'; id?: string; owner: boolean; onOpen: (id?: string) => void; onStart: () => void; onChanged: () => void; onCheck: (sent: Submission) => void }
 type Order = 'overall' | Pillar | 'name'
 
 const scoreOf = (star: Celebrity, order: Order) => (order === 'overall' || order === 'name' ? star.rating.overall : star.rating.pillars[order] ?? 0)
 
-export function Celebrities({ list, id, owner, onOpen, onStart, onChanged, onCheck }: Props) {
+export function Celebrities({ list, state, id, owner, onOpen, onStart, onChanged, onCheck }: Props) {
   const [text, setText] = useState('')
   const [who, setWho] = useState<Reference | 'all'>('all')
   const [order, setOrder] = useState<Order>('overall')
@@ -50,7 +50,8 @@ export function Celebrities({ list, id, owner, onOpen, onStart, onChanged, onChe
         </div>
       )}
       {list.length > 0 && !shown.length && <p className="empty">Nobody by that name yet.</p>}
-      {!list.length && !owner && <p className="empty">The first faces are being measured. Come back soon.</p>}
+      {!list.length && state !== 'here' && <p className="empty" role="status">{state === 'loading' ? 'Loading the faces…' : 'The faces could not be loaded. Refresh the page to try again.'}</p>}
+      {!list.length && state === 'here' && !owner && <p className="empty">The first faces are being measured. Come back soon.</p>}
       <ul className="star-grid">
         {shown.map((item) => (
           <li key={item.id}>

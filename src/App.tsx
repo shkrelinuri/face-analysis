@@ -118,6 +118,7 @@ export default function App() {
   const [step, setStep] = useState<Step>(() => readAddress().step)
   const [star, setStar] = useState(() => readAddress().star)
   const [stars, setStars] = useState<Celebrity[]>([])
+  const [starsAre, setStarsAre] = useState<'loading' | 'here' | 'missing'>(accountsOn ? 'loading' : 'here')
   /** The name of a saved report that was opened again. */
   const [opened, setOpened] = useState<string>()
   const [reference, setReference] = useState<Reference>('male')
@@ -158,7 +159,7 @@ export default function App() {
     return () => device.removeEventListener('change', follow)
   }, [])
   useEffect(() => { loadSamples().then(setDemo).catch(() => {}) }, [])
-  const findStars = useCallback(() => { loadCelebrities().then(setStars).catch(() => {}) }, [])
+  const findStars = useCallback(() => { loadCelebrities().then((list) => { setStars(list); setStarsAre('here') }).catch(() => setStarsAre((now) => (now === 'loading' ? 'missing' : now))) }, [])
   useEffect(findStars, [findStars])
   useEffect(() => {
     const follow = () => {
@@ -486,7 +487,7 @@ export default function App() {
       <main>
         {step === 'home' && <Landing samples={demo} stars={stars} onStart={start} onMethod={() => go('method')} onStars={(id) => go('stars', id)} />}
         {step === 'method' && <Method onStart={start} />}
-        {step === 'stars' && <Celebrities list={stars} id={star} owner={account.owner} onOpen={(id) => go('stars', id)} onStart={start} onChanged={findStars} onCheck={check} />}
+        {step === 'stars' && <Celebrities list={stars} state={starsAre} id={star} owner={account.owner} onOpen={(id) => go('stars', id)} onStart={start} onChanged={findStars} onCheck={check} />}
         {step === 'stars' && notice && <p className="page notice" role="alert">{notice}</p>}
 
         {step === 'support' && <Support onMethod={() => go('method')} />}
