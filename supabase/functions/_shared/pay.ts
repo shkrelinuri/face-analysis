@@ -125,9 +125,10 @@ type Listed = { name: string }
 /** Deletes every saved photo of one person. Returns false when some could still be there. */
 async function deletePhotos(settings: Settings, person: string): Promise<boolean> {
   const storage = (path: string, method: string, body: unknown) => fetch(`${settings.supabaseUrl}/storage/v1/object/${path}`, { method, headers: { ...admin(settings), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-  const list = await storage('list/reports', 'POST', { prefix: `${person}/`, limit: 1000 })
-  if (!list.ok) return false
-  const files = ((await list.json()) as Listed[]).flatMap(({ name }) => ['front.jpg', 'side.jpg', 'report.json'].map((file) => `${person}/${name}/${file}`))
+  const [list, own] = await Promise.all([`${person}/`, `${person}/avatar/`].map((prefix) => storage('list/reports', 'POST', { prefix, limit: 1000 })))
+  if (!list.ok || !own.ok) return false
+  const pictures = ((await own.json()) as Listed[]).map(({ name }) => `${person}/avatar/${name}`)
+  const files = ((await list.json()) as Listed[]).filter(({ name }) => name !== 'avatar').flatMap(({ name }) => ['front.jpg', 'side.jpg', 'report.json'].map((file) => `${person}/${name}/${file}`)).concat(pictures)
   return !files.length || (await storage('reports', 'DELETE', { prefixes: files })).ok
 }
 

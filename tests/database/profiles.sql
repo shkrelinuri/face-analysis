@@ -10,7 +10,16 @@ select expect('own report is updated', try(format($$update scans set overall = 6
 select expect('the date stays', try($$update scans set created_at = now()$$), 'refused');
 select expect('a report cannot be given away', try($$update scans set user_id = '00000000-0000-0000-0000-00000000000b'$$), 'refused');
 select expect('photos cannot be claimed later', try('update scans set photos = true'), 'refused');
+\set pic 11111111-1111-4111-8111-111111111111
+select expect('own profile photo is saved', file('reports:00000000-0000-0000-0000-00000000000a/avatar/' || :'pic' || '.jpg'), '1');
+select expect('own profile photo is chosen', try(format($$update profiles set photo = %L$$, :'pic')), '1');
+select expect('no other file name', file('reports:00000000-0000-0000-0000-00000000000a/avatar/x.html'), 'refused');
+select expect('no deeper folder', file('reports:00000000-0000-0000-0000-00000000000a/avatar/a/' || :'pic' || '.jpg'), 'refused');
+select expect('no photo for someone else', file('reports:00000000-0000-0000-0000-00000000000b/avatar/' || :'pic' || '.jpg'), 'refused');
+select file('reports:00000000-0000-0000-0000-00000000000a/avatar/' || gen_random_uuid() || '.jpg') from generate_series(1, 3) \g /dev/null
+select expect('not more than four at once', file('reports:00000000-0000-0000-0000-00000000000a/avatar/' || gen_random_uuid() || '.jpg'), 'refused');
 set test.uid = '00000000-0000-0000-0000-00000000000b';
+select expect('other profile photos are private', (select count(*)::text from storage.objects where name like '%/avatar/%'), '0');
 select expect('other profiles are private', (select count(*)::text from profiles), '0');
 select expect('other profiles cannot be changed', try($$update profiles set name = 'x'$$), '0');
 select expect('no profile for someone else', try($$insert into profiles (user_id, name) values ('00000000-0000-0000-0000-00000000000a', 'x')$$), 'refused');

@@ -22,7 +22,7 @@ export function AccountMenu({ account, onProfile }: { account: Account; onProfil
   const pick = (work: () => void) => { setOpen(false); work() }
   return (
     <div className="account" ref={box}>
-      <button type="button" className="person" aria-expanded={open} aria-label={`Your account, ${name}`} onClick={() => setOpen(!open)}><ReportPhoto scan={account.settings?.picture} fallback={name[0].toUpperCase()} /></button>
+      <button type="button" className="person" aria-expanded={open} aria-label={`Your account, ${name}`} onClick={() => setOpen(!open)}><ReportPhoto own={account.settings?.photo} scan={account.settings?.picture} fallback={name[0].toUpperCase()} /></button>
       {open && (
         <div className="menu">
           <p><b>{name}</b><span>{account.user.email}</span></p>

@@ -27,8 +27,8 @@ const database = () => (client ??= import('@supabase/supabase-js').then(({ creat
 export type Scan = { id: string; created_at: string; label: string; reference: Reference; readings: Record<string, number>; photos: boolean; rating: Rating; body: Body; /** Only in the person's own reports, and only when they picked one. */ background?: Background; /** Null in reports from before the skin was read in a new way. */ spots: number | null }
 type Kept = Photo & { points: Points; found: Points; hidden: string[]; seen: string[] }
 /** What people choose on their profile. `keep` is what happens with a finished report. */
-export type Settings = { name: string; picture: string | null; reference: Reference; keep: 'photos' | 'numbers' | 'ask' }
-const STANDARD: Settings = { name: '', picture: null, reference: 'male', keep: 'photos' }
+export type Settings = { name: string; /** A report whose front photo is the profile picture. */ picture: string | null; /** A photo of their own, which comes before the report. */ photo: string | null; reference: Reference; keep: 'photos' | 'numbers' | 'ask' }
+const STANDARD: Settings = { name: '', picture: null, photo: null, reference: 'male', keep: 'photos' }
 export type Report = {
   reference: Reference
   background?: Background
@@ -98,7 +98,7 @@ export function useAccount() {
           void check()
           if (!session || !fresh) return
           void db.rpc('is_owner').then(({ data: yes }) => setOwner(yes === true))
-          void db.from('profiles').select('name, picture, reference, keep').maybeSingle().then(({ data: saved, error }) => { if (!error && id.current === session.user.id) setSettings({ ...STANDARD, ...(saved as Settings | null) }) })
+          void db.from('profiles').select('name, picture, photo, reference, keep').maybeSingle().then(({ data: saved, error }) => { if (!error && id.current === session.user.id) setSettings({ ...STANDARD, ...(saved as Settings | null) }) })
         }, 0)
       })
       stop = () => data.subscription.unsubscribe()
@@ -139,9 +139,24 @@ export function useAccount() {
     if (error) throw new Error('This was not saved. Try again in a minute.')
     setSettings(next)
   }
+  /** Saves the new photo first, so nobody is left without one when something fails. Null takes the photo away. */
+  const changePhoto = async (blob: Blob | null, picture = settings?.picture ?? null) => {
+    const [mine, old, photo] = [await person(), settings?.photo, blob && crypto.randomUUID()]
+    const file = (name: string) => `${mine}/avatar/${name}.jpg`
+    if (blob && photo) try { await upload('reports', file(photo), blob) } catch { throw new Error('The photo could not be saved. Try again in a minute.') }
+    try { await change({ photo, picture }) } catch (error) {
+      if (photo) await (await database()).storage.from('reports').remove([file(photo)]).catch(() => {})
+      throw error
+    }
+    // Everything but the current one, so a file left behind by a lost connection goes too.
+    const files = (await database()).storage.from('reports')
+    const { data } = await files.list(`${mine}/avatar`)
+    const names = (data?.map((item) => `${mine}/avatar/${item.name}`) ?? (old ? [file(old)] : [])).filter((path) => !photo || path !== file(photo))
+    if (names.length) await files.remove(names).catch(() => {})
+  }
   const name = settings?.name || (user?.user_metadata?.full_name as string | undefined) || user?.email || 'You'
 
-  return { user, name, settings, change, pass, waiting, ready, owner, signIn, signOut, buy, remove, open: !paymentsOn || pass, canSave: Boolean(user) && (!paymentsOn || pass) }
+  return { user, name, settings, change, changePhoto, pass, waiting, ready, owner, signIn, signOut, buy, remove, open: !paymentsOn || pass, canSave: Boolean(user) && (!paymentsOn || pass) }
 }
 export type Account = ReturnType<typeof useAccount>
 
@@ -234,12 +249,13 @@ export async function loadScans(): Promise<Scan[]> {
   // The values are what counts. The scores are worked out again, so reports from before a scoring change still compare.
   return (data as (Omit<Scan, 'rating' | 'body' | 'background'> & Row)[]).map((row) => ({ ...row, ...rated(row), background: isBackground(row.background) ? row.background : undefined }))
 }
-const fetchFile = async (scan: string, file: (typeof FILES)[number]) => {
+const fetchFile = async (scan: string, file: string) => {
   const { data, error } = await (await database()).storage.from('reports').download(`${await person()}/${scan}/${file}`)
   if (error || !data) throw new Error('This report could not be opened. Try again in a minute.')
   return data
 }
 export const loadThumbnail = async (scan: string) => URL.createObjectURL(await fetchFile(scan, 'front.jpg'))
+export const loadAvatar = async (photo: string) => URL.createObjectURL(await fetchFile('avatar', `${photo}.jpg`))
 export async function openReport(scan: string): Promise<Report> {
   const [front, side, data] = await Promise.all(FILES.map((file) => fetchFile(scan, file)))
   return unpack(front, side, await data.text())

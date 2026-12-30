@@ -7,6 +7,7 @@ import { saveFile } from '../photo/photo'
 import { DeleteAccount } from './DeleteAccount'
 import { Compare, ofScan, ofStar } from './Compare'
 import { Timeline } from './Progress'
+import { PhotoDialog } from './PhotoDialog'
 import { ReportPhoto } from './ReportPhoto'
 import { deleteScan, loadScans, renameScan, type Account, type Celebrity, type Scan, type Settings } from './account'
 import { amount, day, nameOf, signed } from './words'
@@ -31,6 +32,7 @@ export function Profile({ account, stars, tab = '', busy, theme, onTheme, onTab,
   const [scans, setScans] = useState<Scan[] | null>(null)
   const [problem, setProblem] = useState('')
   const [leaving, setLeaving] = useState(false)
+  const [choosing, setChoosing] = useState(false)
   const attempt = async (work: () => Promise<void>) => {
     setProblem('')
     try { await work() } catch (error) { setProblem((error as Error).message) }
@@ -55,7 +57,10 @@ export function Profile({ account, stars, tab = '', busy, theme, onTheme, onTab,
   return (
     <section className="page profile">
       <header className="profile-top">
-        <div className="avatar"><ReportPhoto scan={picture} fallback={account.name[0].toUpperCase()} /></div>
+        <button type="button" className="change-photo" aria-label="Change profile picture" disabled={!settings} onClick={() => setChoosing(true)}>
+          <span className="avatar"><ReportPhoto own={settings?.photo} scan={picture} fallback={account.name[0].toUpperCase()} /></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3.2l1.6-2.5h6.4l1.6 2.5H20v10H4zM12 16.4a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z" /></svg>
+        </button>
         <div>
           <h1>{account.name}</h1>
           <p>{scans ? `${scans.length} ${scans.length === 1 ? 'report' : 'reports'}` : 'Loading your reports'}{account.user?.created_at && `, member since ${new Date(account.user.created_at).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`}</p>
@@ -84,8 +89,9 @@ export function Profile({ account, stars, tab = '', busy, theme, onTheme, onTab,
         </>
       )}
       {shown === 'settings' && (settings
-        ? <SettingsPanel account={account} settings={settings} scans={scans ?? []} theme={theme} onTheme={onTheme} onChange={set} onDownload={() => saveAll(scans ?? [])} onLeave={() => setLeaving(true)} />
+        ? <SettingsPanel account={account} settings={settings} scans={scans ?? []} theme={theme} onTheme={onTheme} onChange={set} onDownload={() => saveAll(scans ?? [])} onPhoto={() => setChoosing(true)} onLeave={() => setLeaving(true)} />
         : <p className="empty">Loading your settings</p>)}
+      {choosing && settings && <PhotoDialog account={account} settings={settings} scans={scans ?? []} current={picture} onClose={() => setChoosing(false)} />}
       {leaving && <DeleteAccount account={account} count={scans?.length ?? 0} photos={Boolean(scans?.some((scan) => scan.photos))} onDownload={() => saveAll(scans!)} onDeleted={onDeleted} onClose={() => setLeaving(false)} />}
     </section>
   )
@@ -152,9 +158,9 @@ const KEEP: [Settings['keep'], string, string][] = [
   ['ask', 'Only when I press Save', 'Nothing is saved until you decide.'],
 ]
 
-function SettingsPanel({ account, settings, scans, theme, onTheme, onChange, onDownload, onLeave }: { account: Account; settings: Settings; scans: Scan[]; theme: Theme; onTheme: (theme: Theme) => void; onChange: (part: Partial<Settings>) => Promise<void>; onDownload: () => void; onLeave: () => void }) {
+function SettingsPanel({ account, settings, scans, theme, onTheme, onChange, onDownload, onPhoto, onLeave }: { account: Account; settings: Settings; scans: Scan[]; theme: Theme; onTheme: (theme: Theme) => void; onChange: (part: Partial<Settings>) => Promise<void>; onDownload: () => void; onPhoto: () => void; onLeave: () => void }) {
   const [name, setName] = useState(settings.name)
-  const pictures = scans.filter((scan) => scan.photos).slice(0, 8)
+  const picture = settings.picture ?? scans.find((scan) => scan.photos)?.id
   return (
     <div className="settings">
       <section>
@@ -165,8 +171,8 @@ function SettingsPanel({ account, settings, scans, theme, onTheme, onChange, onD
         </form>
       </section>
       <section>
-        <div><h2>Profile picture</h2><p>The front photo of one of your reports.</p></div>
-        {pictures.length ? <div className="pictures" role="radiogroup" aria-label="Profile picture">{pictures.map((scan) => <button key={scan.id} type="button" role="radio" aria-checked={(settings.picture ?? pictures[0].id) === scan.id} aria-label={nameOf(scan)} onClick={() => void onChange({ picture: scan.id })}><ReportPhoto scan={scan.id} fallback="" /></button>)}</div> : <p className="small">Save a report with photos first.</p>}
+        <div><h2>Profile picture</h2><p>Only you see it.</p></div>
+        <div className="row photo-row"><span className="avatar"><ReportPhoto own={settings.photo} scan={picture} fallback={account.name[0].toUpperCase()} /></span><button type="button" className="secondary" onClick={onPhoto}>Change picture</button></div>
       </section>
       <section>
         <div><h2>Saving reports</h2><p>What happens when a report is finished.</p></div>

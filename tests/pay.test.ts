@@ -101,16 +101,18 @@ test('a purchase that was not saved asks Polar to try again', async () => {
 test('people can only delete their own account, photos first', async () => {
   const all = {
     'https://db.test/auth/v1/user': [200, { id: USER }], 'https://db.test/auth/v1/admin': [200, {}],
-    'https://db.test/storage/v1/object/list/reports': [200, [{ name: 'scan-1' }]], 'https://db.test/storage/v1/object/reports': [200, []],
+    'https://db.test/storage/v1/object/list/reports': [200, [{ name: 'scan-1' }, { name: 'avatar' }]], 'https://db.test/storage/v1/object/reports': [200, []],
   } satisfies Parameters<typeof serve>[0]
   const calls = serve(all)
   assert.equal((await deleteAccount(post(signedIn, JSON.stringify({ id: 'someone-else' })), settings)).status, 200)
-  assert.deepEqual(calls.map(({ url }) => url.replace('https://db.test', '')), ['/auth/v1/user', '/storage/v1/object/list/reports', '/storage/v1/object/reports', `/auth/v1/admin/users/${USER}`])
-  assert.deepEqual((calls[2].body as { prefixes: string[] }).prefixes, ['front.jpg', 'side.jpg', 'report.json'].map((file) => `${USER}/scan-1/${file}`))
+  assert.deepEqual(calls.map(({ url }) => url.replace('https://db.test', '')), ['/auth/v1/user', '/storage/v1/object/list/reports', '/storage/v1/object/list/reports', '/storage/v1/object/reports', `/auth/v1/admin/users/${USER}`])
+  assert.deepEqual(calls.slice(1, 3).map(({ body }) => (body as { prefix: string }).prefix), [`${USER}/`, `${USER}/avatar/`])
+  // The test server gives the same list for both folders.
+  assert.deepEqual((calls[3].body as { prefixes: string[] }).prefixes, [...['front.jpg', 'side.jpg', 'report.json'].map((file) => `scan-1/${file}`), 'avatar/scan-1', 'avatar/avatar'].map((file) => `${USER}/${file}`))
 })
 
 test('the account stays when its photos could not be deleted', async () => {
   const calls = serve({ 'https://db.test/auth/v1/user': [200, { id: USER }], 'https://db.test/storage/v1/object/list/reports': [500, {}] })
   assert.equal((await deleteAccount(post(signedIn, '{}'), settings)).status, 502)
-  assert.equal(calls.length, 2)
+  assert.equal(calls.length, 3)
 })
