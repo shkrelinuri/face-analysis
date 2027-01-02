@@ -40,7 +40,7 @@ Thirteen are shown but not scored, because they say the same as another one or a
 
 Every pillar is a distance from the average person on a scale that gets flatter past 1.5 and 8.5. Features and Angularity join their parts and are then compared with how far people usually differ in them, because being ahead in several parts at once is rarer. The overall score is the average of the four by weight, so it always lies between the lowest and the highest one. 95 of 100 people are between 3 and 7.5, and close to 9 is about 1 in 20,000. In dimorphism the average woman gets about 1.5 on the scale for men, and the other way round. On 100 rated faces it goes along with how masculine or feminine people found them at 0.67 for men and 0.56 for women. Harmony is the average of a front and a side score in the same way.
 
-**One wrong point:** a point can be part of six measurements, so one mistake used to look like six flaws. Each photo is now also scored without each point, and one point can only cost a little. If it changes a lot, the page asks to check it. A nose that looks too short from the side means the head was turned, and then the side counts less.
+**One wrong point:** a point can be part of six measurements, so one mistake used to look like six flaws. Each photo is now also scored without each point, and one point can only cost a little. If it changes a lot, the page asks to check it. A nose that looks too short from the side means the head was turned, and then the side counts less. A single measurement is limited in the same way, and front and side use the same curve.
 
 ## Height, build and comparing
 
@@ -58,7 +58,7 @@ The Celebs pages are filled by the site owner from the report screen. Anyone els
 
 **Front:** 237 adults from three photo sets, read by the app: the [Face Research Lab London Set](https://doi.org/10.6084/m9.figshare.5047666) and [Young Adult White Faces](https://doi.org/10.6084/m9.figshare.4220517) by Lisa DeBruine and Benedict Jones (CC BY 4.0), and the [3DSK set](https://doi.org/10.17605/OSF.IO/A3947). None of the photos are in this repository. African, East Asian, European and West Asian faces count the same in the average, and where they differ the range is wider. Average match with the general averages: 85 to 88% for each of the four.
 
-**Side:** 300 heads from [ICT-FaceKit](https://github.com/USC-ICT/ICT-FaceKit), a 3D model built on face scans, drawn as photos and read by the app, then checked with 14 real side photos.
+**Side:** 102 adults from the same [London Set](https://doi.org/10.6084/m9.figshare.5047666), photographed exactly from the side and read by the app. The skull comes from the 42 with short hair. Before, the side was compared with 300 drawn heads from [ICT-FaceKit](https://github.com/USC-ICT/ICT-FaceKit), and the spread still takes those into account.
 
 **Studies next to them:**
 
@@ -73,7 +73,7 @@ The Celebs pages are filled by the site owner from the report screen. Anyone els
 
 - The score shows how close a face is to average. It can't say how attractive someone is.
 - Most of the real faces are European and young, and the groups from other backgrounds are small (9 to 13 people).
-- The side averages come from a 3D model, so they are less certain than the front.
+- The side averages come from 102 people, fewer than the front. Only 13 of them are Black, 10 Middle Eastern or South Asian and 9 East Asian. Black people still score about one point lower from the side than the others.
 - Hair adds to the skull, so thick hair makes it look bigger. The skull points should sit where the bone is.
 - The hair stage is an estimate. A shaved head looks the same as a bald one, and a fringe hides the hairline.
 - The weights were chosen for this app. The steps for hair were set by eye on test photos.

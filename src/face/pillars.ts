@@ -125,10 +125,12 @@ export const DIFFER: Record<string, number> = Object.fromEntries(AREAS.flatMap((
   return [id, (male.mean - female.mean) / male.sd]
 }))
 
+/** No measurement pulls harder than this, in standard deviations. */
+const MOST_PULL = 1.5
 /** How one measurement pulls on angularity or dimorphism: positive is sharper, or more typical of the group. */
 export function pull(pillar: 'angularity' | 'dimorphism', id: string, z: number, reference: Reference) {
   // One misplaced point should not decide a whole pillar.
-  const safe = clamp(z, -2, 2)
+  const safe = clamp(z, -MOST_PULL, MOST_PULL)
   if (pillar === 'angularity') return EDGE_SIGN[id] ? safe * EDGE_SIGN[id] : undefined
   return DIFFER[id] === undefined ? undefined : safe * Math.sign(DIFFER[id]) * (reference === 'male' ? 1 : -1)
 }
@@ -139,7 +141,7 @@ export function pull(pillar: 'angularity' | 'dimorphism', id: string, z: number,
  */
 const CENTER = { male: -0.05, female: 0.17 }
 /** An average of several parts moves less than one value would, so each part gets wider steps to use the whole scale. */
-const WIDE = { features: 1.2, angularity: 1.3, dimorphism: 1.3 }
+const WIDE = { features: 1.2, angularity: 0.85, dimorphism: 1.3 }
 /** One part from its measurements, 0 to 10. For dimorphism, what differs more between men and women counts more. */
 function partOf(pillar: 'angularity' | 'dimorphism', ids: string[], spread: number, items: Scored[], reference: Reference) {
   const value = weighted(items.flatMap((item): Part[] => (item.z === undefined || !ids.includes(item.id) ? [] : [[pull(pillar, item.id, item.z, reference), pillar === 'dimorphism' ? Math.abs(DIFFER[item.id]) : 1]])))
@@ -153,9 +155,13 @@ const edgesOf = (items: Scored[], reference: Reference) => without(EDGES.map(({ 
  * measured against its own spread and can lie a little outside its parts' average. Ordinary photos show skin less well
  * than the studio ones behind the averages, so Features starts a bit higher.
  */
-const JOINED: Record<'features' | 'angularity', readonly [number, number]> = { features: [5.7, 1.8], angularity: [5, 1.65] }
-const KEEP = 0.85
-const against = (pillar: keyof typeof JOINED, value: number | undefined) => (value === undefined ? undefined : scale(((value - JOINED[pillar][0]) / JOINED[pillar][1]) * KEEP))
+const JOINED: Record<'features' | 'angularity', readonly [number, number]> = { features: [5.7, 1.8], angularity: [4.9, 1.6] }
+/**
+ * How much of that distance counts. Less for angularity: it rests on a few points under the chin and
+ * at the jaw corner, and one of them a little off moves every part the same way.
+ */
+const KEEP = { features: 0.85, angularity: 0.6 }
+const against = (pillar: keyof typeof JOINED, value: number | undefined) => (value === undefined ? undefined : scale(((value - JOINED[pillar][0]) / JOINED[pillar][1]) * KEEP[pillar]))
 /** The average of the parts by their share, once enough of them could be measured. */
 function joined<K extends string>(list: { id: K; share: number }[], parts: Partial<Record<K, number>>, enough: number) {
   return list.reduce((sum, { id, share }) => sum + (parts[id] === undefined ? 0 : share), 0) < enough ? undefined : weighted(list.map(({ id, share }) => [parts[id], share]))
@@ -175,8 +181,10 @@ export const symmetryAt = (percent: number) => clamp(-Math.log2(Math.max(percent
 /**
  * Average and spread of the raw harmony of the people behind the averages. They were photographed in a studio, and an
  * ordinary photo is a little less exact, so a little less is still ordinary. Matches can't go above 100, so there is less room above the average than below it.
+ * Both views use the same curve. The side starts higher only because its groups are smaller, so the limit on one value
+ * is reached more often there. Checked with the 102 adults of the London set: the middle one gets 5.2 from the front and 5.0 from the side.
  */
-const NORMAL = { front: [85.8, 5.6, 4], side: [87.6, 7, 4] } as const
+const NORMAL = { front: [86.25, 5, 3.6], side: [87.7, 5, 3.6] } as const
 /** Every value exactly at the average is no real face, so harmony ends here. */
 const MOST = 2.4
 
@@ -194,26 +202,33 @@ export function closeness({ id, z, score }: Scored, reference: Reference) {
 const POINTS: Record<string, string[]> = Object.fromEntries(DEFINITIONS.map(({ id, lines }) => [id, [...new Set(lines.flat().map((point) => point.replace(/[LR]$/, '')))]]))
 /** The most one point can take away from the match of a photo, out of 100. */
 const ONE_POINT = 2
+/** The most one measurement can take away from it. */
+const ONE_VALUE = 1.5
 
 type Shape = { value?: number; /** The point that takes away the most, and how much of the match. */ worst?: string; cost: number }
 /** Hair hides the skull, so the head counts half as much as the parts that can be seen. */
 export function shapeOf(items: Scored[], view: View, reference: Reference): Shape {
   const used = items.filter((item) => item.view === view && item.score !== undefined).map((item) => ({ id: item.id, group: item.group, match: closeness(item, reference) }))
-  const match = (list: typeof used) => weighted(GROUPS.map(({ id }) => {
-    const scores = list.filter((item) => item.group === id).map((item) => item.match)
-    return [scores.length ? average(scores) : undefined, id === 'head' ? 0.5 : 1]
-  }))
-  const all = match(used)
-  if (all === undefined) return { cost: 0 }
+  // Every group counts the same, so a value in a small group weighs more. The limit keeps it from deciding the view.
+  const match = (list: typeof used, limit: number) => {
+    const groups = GROUPS.flatMap(({ id }) => { const matches = list.filter((item) => item.group === id).map((item) => item.match); return matches.length ? [{ matches, weight: id === 'head' ? 0.5 : 1 }] : [] })
+    const total = groups.reduce((sum, { weight }) => sum + weight, 0)
+    return total ? 100 - groups.reduce((sum, { matches, weight }) => sum + matches.reduce((lost, value) => lost + Math.min(limit, ((100 - value) * weight) / total / matches.length), 0), 0) : undefined
+  }
+  const [all, whole] = [match(used, ONE_VALUE), match(used, 100)]
+  if (all === undefined || whole === undefined) return { cost: 0 }
   // One point can be part of six measurements. If it sits wrong, all six are wrong for the same reason, so what it
   // costs is only counted once: the photo is also looked at without that point.
-  let [best, worst] = [all, undefined as string | undefined]
+  // Whether a point looks wrong is judged without the limit, or the limit would hide it.
+  let [best, clearest, worst] = [all, whole, undefined as string | undefined]
   for (const point of new Set(used.flatMap(({ id }) => POINTS[id]))) {
     const rest = used.filter(({ id }) => !POINTS[id].includes(point))
-    const value = rest.length >= used.length / 2 ? match(rest)! : 0
-    if (value > best) { best = value; worst = point }
+    if (rest.length < used.length / 2) continue
+    best = Math.max(best, match(rest, ONE_VALUE)!)
+    const value = match(rest, 100)!
+    if (value > clearest) { clearest = value; worst = point }
   }
-  return { value: Math.max(all, best - ONE_POINT), worst, cost: best - all }
+  return { value: Math.max(all, best - ONE_POINT), worst, cost: clearest - whole }
 }
 
 /** The two values that shrink together when the head is not fully sideways. */
@@ -262,10 +277,10 @@ function exact(items: Scored[], reference: Reference, { marks, hair, asymmetry }
 /** The plain average of the four scores, by their weight. So it always lies between the lowest and the highest one. */
 const overallOf = (scores: Partial<Record<Pillar, number>>, reference: Reference) => weighted(PILLARS.map(({ id }) => [scores[id], SHARES[reference][id]])) ?? 5
 /** Average and spread of the overall score of the people behind the averages. */
-const PEOPLE = [5.4, 1.15] as const
+const PEOPLE = [5.5, 1.1] as const
 
 /** The same for each pillar. */
-const USUAL: Record<Pillar, readonly [number, number]> = { harmony: [5.5, 1.87], features: [5.9, 2.4], angularity: [5, 2.7], dimorphism: [5.1, 1.7] }
+const USUAL: Record<Pillar, readonly [number, number]> = { harmony: [5.4, 1.8], features: [5.9, 2.4], angularity: [5, 1.8], dimorphism: [5.1, 1.7] }
 
 /** The overall score for four pillar scores, for the example on the start page. */
 export const together = (pillars: Partial<Record<Pillar, number>>, reference: Reference) => round(overallOf(pillars, reference))
@@ -299,7 +314,7 @@ export function rate(items: Scored[], reference: Reference, extras: Extras = {})
     })),
   }
 }
-/** How rare a high overall score is: one in this many people. From 50,000 random pairs of the front faces and side heads. */
+/** How rare a high overall score is: one in this many people. From 50,000 random pairs of front and side values, before the side was compared with real people. */
 const RARE = [[7.6, 60], [8, 250], [8.5, 2500], [8.8, 20000]] as const
 export function oneIn(overall: number) {
   const next = Math.max(1, RARE.findIndex(([score]) => score >= overall))

@@ -23,7 +23,7 @@ export const GROUPS: { id: Group; label: string }[] = [
 
 export const SOURCES = {
   faces: { label: '237 adults photographed from the front (Face Research Lab London, Canada and 3DSK sets), read by FaceScore', short: '237 real faces', url: 'https://doi.org/10.6084/m9.figshare.5047666' },
-  heads: { label: '300 heads from a 3D model built on face scans (ICT-FaceKit), read by FaceScore and checked with real side photos', short: '300 heads in 3D', url: 'https://github.com/USC-ICT/ICT-FaceKit' },
+  profiles: { label: '102 adults photographed from the side (Face Research Lab London set), read by FaceScore', short: '102 real profiles', url: 'https://doi.org/10.6084/m9.figshare.5047666' },
 } as const
 
 /** Studies the averages were checked with, and where the differences between groups from the side come from. */

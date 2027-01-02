@@ -192,6 +192,32 @@ test('one wrong point costs little, is named, and counts once', () => {
   assert.deepEqual(wholePoint('neck', 'front'), { id: 'neckL', name: 'neck edge' })
 })
 
+test('no single measurement decides a view', () => {
+  for (const reference of ['male', 'female'] as const) {
+    const ordinary = person(0, reference).map((item, index) => { const z = (index % 2 ? 1 : -1) * 0.75; return { ...item, z, score: matchFor(z) } })
+    const before = rate(ordinary, reference)
+    for (const { id, view } of ordinary) for (const z of [-4, 4]) {
+      const after = rate(ordinary.map((item) => (item.id === id ? { ...item, z, score: matchFor(z) } : item)), reference)
+      assert.ok(before.views[view]! - after.views[view]! <= 1.5, `${id} ${before.views[view]} ${after.views[view]}`)
+      assert.ok(Math.abs(before.overall - after.overall) <= 0.8, `${id} ${before.overall} ${after.overall}`)
+    }
+  }
+})
+
+test('an ordinary person gets about the same from the front and the side', () => {
+  let seed = 7
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+  const people = Array.from({ length: 1500 }, () => rate(person(0).map((item) => { const z = 0.93 * Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random()); return { ...item, z, score: matchFor(z) } }), 'male').views)
+  const middle = (view: 'front' | 'side') => people.map((views) => views[view]!).sort((a, b) => a - b)[750]
+  assert.ok(Math.abs(middle('front') - middle('side')) < 0.5, `${middle('front')} ${middle('side')}`)
+})
+
+test('a slightly sharper profile is not near the top in angularity', () => {
+  const sharper = person(0).map((item) => { const sign = Object.assign({}, ...EDGES.map(({ from }) => from))[item.id]; return sign ? { ...item, z: 0.5 * sign, score: matchFor(0.5) } : item })
+  const { angularity } = rate(sharper, 'male').pillars
+  assert.ok(angularity! > 5.8 && angularity! < 8, `${angularity}`)
+})
+
 test('a head that is not sideways is noticed, and the side counts less', () => {
   const short = person(0).map((item) => (['noseDepth', 'wingDepth'].includes(item.id) ? { ...item, z: -2.2, score: matchFor(-2.2) } : item.view === 'side' ? { ...item, z: 1.8, score: matchFor(1.8) } : item))
   assert.deepEqual(doubts(short, 'male'), [{ view: 'side', turned: true }])
@@ -392,7 +418,8 @@ test('women and men are compared with their own averages, also for the jaw angle
     const { norm } = DEFINITIONS.find((item) => item.id === id)!
     assert.notEqual(norm!.male!.mean, norm!.female!.mean, id)
   }
-  assert.ok(APART.jawAngle < 0 && APART.jawWidth > 0 && APART.cheekWidth < 0)
+  const jaw = DEFINITIONS.find(({ id }) => id === 'jawAngle')!.norm!
+  assert.ok(jaw.male.mean < jaw.female.mean && APART.jawWidth > 0 && APART.cheekWidth < 0)
   assert.ok(DEFINITIONS.filter(({ group }) => group === 'head').every(({ id }) => APART[id] === undefined), 'hair changes the head, so it says nothing about men and women')
 })
 

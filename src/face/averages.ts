@@ -4,12 +4,14 @@
 // Front: 121 men and 116 women from three photo sets. Every background counts the same, although most of these
 // people are European. The averages of the smaller groups are pulled a little toward the rest, because a few people
 // move an average easily. Where backgrounds or photo sets differ, the spread is wider.
-// Side: 300 heads from a 3D model built on face scans, checked with 14 side photos of real people. The difference
-// between men and women comes from the profile studies listed in SOURCES.
+// Side: 102 adults from the London set, photographed exactly from the side. The skull comes from the 42 with short hair,
+// because buns and ponytails hide it. Every background counts the same here too. The difference between men and women is halfway between these people and the
+// profile studies in STUDIES, for the skull from the studies alone. One studio shows less variety than ordinary photos,
+// so the spread lies between theirs and that of 300 drawn heads, which the side was compared with before.
 import type { Norm, Reference } from './measure.ts'
 
 type Pair = [average: number, spread: number]
-type Average = { male: Pair; female: Pair; source: 'faces' | 'heads' }
+type Average = { male: Pair; female: Pair; source: 'faces' | 'profiles' }
 const norm = ([mean, sd]: Pair): Norm => ({ mean, sd })
 
 const READ: Record<string, Average> = {
@@ -58,46 +60,46 @@ const READ: Record<string, Average> = {
   neckToJaw: { male: [90.99, 12.37], female: [85.47, 12.37], source: 'faces' },
   neckWidth: { male: [80.67, 10.98], female: [74.57, 10.98], source: 'faces' },
   chinWidth: { male: [88.5, 6.336], female: [85.14, 6.336], source: 'faces' },
-  nasofrontal: { male: [141.8, 9.278], female: [145.4, 9.278], source: 'heads' },
-  dorsum: { male: [183, 8.087], female: [180, 8.087], source: 'heads' },
-  noseAngle: { male: [90.32, 13.42], female: [91.72, 13.42], source: 'heads' },
-  nasolabial: { male: [115.2, 13.54], female: [115.6, 13.54], source: 'heads' },
-  noseDepth: { male: [37.01, 6.471], female: [37.01, 6.471], source: 'heads' },
-  wingDepth: { male: [50.01, 6.356], female: [49.01, 6.356], source: 'heads' },
-  nasofacial: { male: [31.69, 4.209], female: [30.19, 4.209], source: 'heads' },
-  upperLipAhead: { male: [7.727, 3.972], female: [7.727, 3.972], source: 'heads' },
-  lowerLipAhead: { male: [9.287, 4.035], female: [8.287, 4.035], source: 'heads' },
-  upperLipLine: { male: [-6.254, 5.65], female: [-5.254, 5.65], source: 'heads' },
-  lipLine: { male: [-2.615, 6.215], female: [-1.815, 6.215], source: 'heads' },
-  mentolabial: { male: [143.4, 11.81], female: [143.7, 11.81], source: 'heads' },
-  chinAhead: { male: [7.24, 5.554], female: [5.74, 5.554], source: 'heads' },
-  jawAngle: { male: [130.4, 3.821], female: [134.1, 3.821], source: 'heads' },
-  neckAngle: { male: [98.61, 10.73], female: [96.41, 10.73], source: 'heads' },
-  chinHeight: { male: [2.026, 0.4193], female: [2.026, 0.4193], source: 'heads' },
-  throatLength: { male: [33.89, 4.793], female: [33.89, 4.793], source: 'heads' },
-  convexity: { male: [168.7, 6.649], female: [170.2, 6.649], source: 'heads' },
-  totalConvexity: { male: [143.3, 6.543], female: [144.6, 6.543], source: 'heads' },
-  middleAngle: { male: [27.49, 2.708], female: [28.99, 2.708], source: 'heads' },
-  lowerAngle: { male: [33.01, 3.101], female: [31.01, 3.101], source: 'heads' },
-  faceDepth: { male: [94.27, 8.854], female: [92.27, 8.854], source: 'heads' },
-  faceToHead: { male: [60.17, 3.824], female: [58.27, 3.824], source: 'heads' },
-  skullHeight: { male: [69.83, 5.789], female: [70.63, 5.789], source: 'heads' },
-  faceToSkull: { male: [85.39, 5.9], female: [81.39, 5.9], source: 'heads' },
-  behindEar: { male: [50.09, 3.913], female: [50.09, 3.913], source: 'heads' },
-  aboveBrows: { male: [39.45, 2.499], female: [40.45, 2.499], source: 'heads' },
-  headShape: { male: [1.15, 0.06789], female: [1.13, 0.06789], source: 'heads' },
-  foreheadSlope: { male: [14.92, 8.219], female: [10.92, 8.219], source: 'heads' },
-  noseTurn: { male: [32.76, 11.93], female: [34.76, 11.93], source: 'heads' },
-  noseOut: { male: [28.42, 5.819], female: [28.42, 5.819], source: 'heads' },
-  jawPlane: { male: [19.6, 4.729], female: [21.1, 4.729], source: 'heads' },
-  chinBack: { male: [5.195, 4.071], female: [5.195, 4.071], source: 'heads' },
-  mouthToJaw: { male: [60.85, 5.451], female: [60.85, 5.451], source: 'heads' },
-  eyeDepth: { male: [9.728, 4.019], female: [9.728, 4.019], source: 'heads' },
-  browOverEye: { male: [10.12, 3.641], female: [9.319, 3.641], source: 'heads' },
-  eyeToEar: { male: [68.63, 6.323], female: [68.63, 6.323], source: 'heads' },
-  zAngle: { male: [101.5, 7.362], female: [101.5, 7.362], source: 'heads' },
-  earLength: { male: [52.24, 5.518], female: [52.24, 5.518], source: 'heads' },
-  earTilt: { male: [15.41, 5.126], female: [15.41, 5.126], source: 'heads' },
+  nasofrontal: { male: [138.8, 8.419], female: [141.6, 8.419], source: 'profiles' },
+  dorsum: { male: [181.5, 7.319], female: [177.6, 7.319], source: 'profiles' },
+  noseAngle: { male: [88.9, 10.78], female: [91.46, 10.78], source: 'profiles' },
+  nasolabial: { male: [114.2, 12.29], female: [116.1, 12.29], source: 'profiles' },
+  noseDepth: { male: [37.78, 5.401], female: [37.98, 5.401], source: 'profiles' },
+  wingDepth: { male: [50.92, 5.398], female: [48.9, 5.398], source: 'profiles' },
+  nasofacial: { male: [32.2, 3.766], female: [31.48, 3.766], source: 'profiles' },
+  upperLipAhead: { male: [8.895, 3.699], female: [8.444, 3.699], source: 'profiles' },
+  lowerLipAhead: { male: [10.51, 3.822], female: [9.786, 3.822], source: 'profiles' },
+  upperLipLine: { male: [-5.772, 4.752], female: [-5.204, 4.752], source: 'profiles' },
+  lipLine: { male: [-1.794, 5.639], female: [-1.007, 5.639], source: 'profiles' },
+  mentolabial: { male: [139.5, 10.99], female: [141, 10.99], source: 'profiles' },
+  chinAhead: { male: [7.572, 5.257], female: [5.623, 5.257], source: 'profiles' },
+  jawAngle: { male: [128.7, 5.9], female: [129.8, 5.9], source: 'profiles' },
+  neckAngle: { male: [100.8, 9.694], female: [98.16, 9.694], source: 'profiles' },
+  chinHeight: { male: [2.068, 0.399], female: [2.12, 0.399], source: 'profiles' },
+  throatLength: { male: [36.3, 4.816], female: [37.3, 4.816], source: 'profiles' },
+  convexity: { male: [167.6, 5.99], female: [167.6, 5.99], source: 'profiles' },
+  totalConvexity: { male: [142, 6.028], female: [141.9, 6.028], source: 'profiles' },
+  middleAngle: { male: [26.28, 2.499], female: [27.7, 2.499], source: 'profiles' },
+  lowerAngle: { male: [32.72, 3.037], female: [31.72, 3.037], source: 'profiles' },
+  faceDepth: { male: [95.97, 7.973], female: [95.05, 7.973], source: 'profiles' },
+  faceToHead: { male: [56.34, 3.53], female: [54.44, 3.53], source: 'profiles' },
+  skullHeight: { male: [66.72, 5.785], female: [67.79, 5.785], source: 'profiles' },
+  faceToSkull: { male: [85.4, 8.206], female: [80.95, 8.206], source: 'profiles' },
+  behindEar: { male: [51.99, 3.604], female: [51.99, 3.604], source: 'profiles' },
+  aboveBrows: { male: [40.87, 3.435], female: [42.02, 3.435], source: 'profiles' },
+  headShape: { male: [1.088, 0.05716], female: [1.071, 0.05716], source: 'profiles' },
+  foreheadSlope: { male: [17.18, 8.048], female: [13.18, 8.048], source: 'profiles' },
+  noseTurn: { male: [34.3, 9.796], female: [36.39, 9.796], source: 'profiles' },
+  noseOut: { male: [31.28, 4.935], female: [30.81, 4.935], source: 'profiles' },
+  jawPlane: { male: [18.24, 4.348], female: [18.64, 4.348], source: 'profiles' },
+  chinBack: { male: [7.775, 3.803], female: [6.418, 3.803], source: 'profiles' },
+  mouthToJaw: { male: [63.71, 4.911], female: [63.58, 4.911], source: 'profiles' },
+  eyeDepth: { male: [9.873, 3.485], female: [9.378, 3.485], source: 'profiles' },
+  browOverEye: { male: [11.02, 3.411], female: [10.04, 3.411], source: 'profiles' },
+  eyeToEar: { male: [69.45, 5.482], female: [70.59, 5.482], source: 'profiles' },
+  zAngle: { male: [100.1, 6.623], female: [101.3, 6.623], source: 'profiles' },
+  earLength: { male: [53.62, 5.26], female: [53.31, 5.26], source: 'profiles' },
+  earTilt: { male: [17.7, 4.705], female: [17.95, 4.705], source: 'profiles' },
 }
 export const AVERAGES: Record<string, { source: Average['source']; norm: Record<Reference, Norm> }> = Object.fromEntries(Object.entries(READ).map(([id, { male, female, source }]) => [id, { source, norm: { male: norm(male), female: norm(female) } }]))
 
@@ -132,5 +134,5 @@ export const DIFFERENT: Record<string, Partial<Record<Background, number>>> = {
   lowerLipAhead: { european: -0.37, african: 0.62, westAsian: -0.37 },
   upperLipLine: { european: -0.89, african: 0.89, eastAsian: 0.89, westAsian: -0.89 },
   lipLine: { european: -0.8, african: 0.8, eastAsian: 0.8, westAsian: -0.8 },
-  zAngle: { european: 0.41, african: -0.68, eastAsian: -0.41, westAsian: 0.41 },
+  zAngle: { european: -0.41, african: 0.68, eastAsian: 0.41, westAsian: -0.41 },
 }
