@@ -326,7 +326,7 @@ async function findExtras(image: HTMLImageElement, landmarks: Point[]): Promise<
     extras.neckL = edges[0]
     extras.neckR = edges[1]
   }
-  return { extras, hair: readFrontHair((x, y) => sample(hair, x, y), brow, chin, mean) }
+  return { extras, hair: readFrontHair((x, y) => sample(hair, x, y), brow, chin, mean, { person: (x, y) => sample(person, x, y), color: colorAt, seen: (x, y) => x >= 0 && x < width && y >= 0 && y < height }) }
 }
 
 /**

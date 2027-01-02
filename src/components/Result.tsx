@@ -252,7 +252,7 @@ export function Result({ rating, measured, extras, photos, asymmetry, skin, hair
                     <div><dt>Under the eyes, not scored</dt><dd>{Math.abs(skin.underEyes) < 0.03 ? 'Same as the cheeks' : `${Math.round(Math.abs(skin.underEyes) * 100)}% ${skin.underEyes > 0 ? 'darker' : 'lighter'}`}</dd></div>
                   </dl>
                 ) : <p>Not scored, because the face in the front photo is too small or too blurry.</p>}
-                <p className="small">Only small round spots on clear skin are scored. Hair, lines, glasses and shadows are left out, and skin tone does not matter. Light, makeup and camera filters do. Many phones smooth the skin by themselves. This is not a medical check.</p>
+                <p className="small">The score is how even the skin is, compared with the shading of the same face, so the quality of the photo changes it only a little. The spots above are only shown, because light and sharpness change how many are seen. Makeup and camera filters still make a difference. Many phones smooth the skin by themselves. This is not a medical check.</p>
               </section>
               {reference === 'male' && (
                 <section>

@@ -23,7 +23,7 @@ function partsOf({ pillar, rating, readings, reference, spots, stage, asymmetry 
     }
     const hairline = stage === null ? undefined : NORWOOD[Math.min(stage, NORWOOD.length - 1)]
     return [
-      part('skin', 'Skin', 'Skin with spots', spots === null ? undefined : `${(spots * 100).toFixed(2)}%`, 'Only small round spots count. Lines, beard hair, light and skin tone do not.'),
+      part('skin', 'Skin', 'How even the skin is', spots === null || rating.features.skin === undefined ? undefined : rating.features.skin >= 6.5 ? 'Very even' : rating.features.skin >= 4.5 ? 'Ordinary' : rating.features.skin >= 3 ? 'A little uneven' : 'Uneven', 'Compared with the soft shading of the same face, so light, sharpness and skin tone change it as little as possible.'),
       ...(reference === 'male' ? [part('hair', 'Hair', 'Hairline', hairline && `Norwood ${hairline.stage}`, `${hairline?.label ?? ''}. Read from the hairline and the hair on top.`)] : []),
       part('symmetry', 'Symmetry', 'Left-right difference', asymmetry === null ? undefined : `${asymmetry.toFixed(1)}%`, 'The average is about 0.4%. A turned head adds to it, so it counts least.'),
     ]

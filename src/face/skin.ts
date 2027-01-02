@@ -13,8 +13,10 @@ export const UNDER_EYES = [[111, 117, 118, 119, 120, 121, 232, 231, 230, 229, 22
 export type SkinPatch = { rgb: Uint8ClampedArray; mask: Uint8Array; width: number; height: number }
 
 export type SkinStats = {
-  /** Share of the skin with a spot. This is the one that is scored. */
+  /** Share of the skin with a spot. Only shown, because light and sharpness change how many are seen. */
   marks: number
+  /** How even the skin is compared with ordinary people, in spreads. This one is scored. 0 when the photo can't show it. */
+  even: number
   dark: number
   red: number
   /** Marks on the forehead and on the cheeks. */
@@ -39,14 +41,59 @@ function smooth(values: Float32Array, mask: Uint8Array, width: number, height: n
       counts[(y + 1) * stride + x + 1] = counts[y * stride + x + 1] + count
     }
   }
-  const box = (table: Float64Array, x0: number, y0: number, x1: number, y1: number) => table[y1 * stride + x1] - table[y0 * stride + x1] - table[y1 * stride + x0] + table[y0 * stride + x0]
-  return Float32Array.from(values, (_, index) => {
-    if (!mask[index]) return 0
-    const x = index % width
-    const y = Math.floor(index / width)
-    const area = [Math.max(0, x - radius), Math.max(0, y - radius), Math.min(width, x + radius + 1), Math.min(height, y + radius + 1)] as const
-    return box(sums, ...area) / box(counts, ...area)
+  const result = new Float32Array(values.length)
+  for (let y = 0; y < height; y += 1) {
+    const [above, under] = [Math.max(0, y - radius) * stride, Math.min(height, y + radius + 1) * stride]
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x
+      if (!mask[index]) continue
+      const [from, to] = [Math.max(0, x - radius), Math.min(width, x + radius + 1)]
+      result[index] = (sums[under + to] - sums[above + to] - sums[under + from] + sums[above + from]) / (counts[under + to] - counts[above + to] - counts[under + from] + counts[above + from])
+    }
+  }
+  return result
+}
+
+/** Three short averages in a row are close to a soft blur. */
+const soften = (values: Float32Array, mask: Uint8Array, width: number, height: number, radius: number, times = 3) => {
+  let result = values
+  for (let time = 0; time < times; time += 1) result = smooth(result, mask, width, height, radius)
+  return result
+}
+
+/** Set on 242 real faces: the middle, how far people differ, and the usual fineness of a photo. */
+const USUAL = { middle: -1.974, spread: 0.273, fine: -0.591, fineSpread: 0.234 }
+/**
+ * How uneven the skin is at the size of pimples, in brightness and in redness. Three things keep the photo out of it:
+ * all photos are looked at with the same detail, the grain of the photo is taken off, and the light is judged by
+ * the soft shading of the same face. That shading is taken into account only partly, so that light and dark skin score alike.
+ * When a photo is much grainier, blurrier or more sharpened than usual, the result moves to the middle.
+ */
+export function unevenness(dark: Float32Array, red: Float32Array, skin: Uint8Array, width: number, height: number) {
+  const step = (size: number) => Math.max(1, Math.round((size * width) / 420))
+  const inner = skin.map((here, index) => {
+    const [x, y] = [index % width, Math.floor(index / width)]
+    return here && x > 2 && y > 2 && x < width - 3 && y < height - 3 && skin[index - 3] && skin[index + 3] && skin[index - 3 * width] && skin[index + 3 * width] ? 1 : 0
   })
+  const size = (a: Float32Array, b: Float32Array, part = 0) => {
+    const apart = a.map((value, index) => value - b[index])
+    if (!part) return spread(apart, inner) + 1e-5
+    const sizes = apart.filter((_, index) => inner[index]).map(Math.abs).sort()
+    return (sizes[Math.floor((sizes.length - 1) * part)] ?? 0) + 1e-5
+  }
+  const bands = [dark, red].map((channel) => {
+    const [fine, middle, wide] = [soften(channel, skin, width, height, step(1), 2), soften(channel, skin, width, height, step(2)), soften(channel, skin, width, height, step(8))]
+    // The strongest twentieth counts for the middle size, so a few clear pimples on smooth skin are noticed too.
+    return { fine: size(fine, middle), middle: size(middle, wide, 0.95) / 1.96, wide }
+  })
+  const shading = size(bands[0].wide, soften(dark, skin, width, height, step(22)))
+  const [light, color] = bands.map(({ fine, middle }) => Math.log(Math.max(middle ** 2 - 0.5 * fine ** 2, (0.35 * middle) ** 2)) / 2)
+  return { value: 0.7 * light + 0.3 * color - 0.65 * Math.log(shading), fine: Math.log(bands[0].fine / bands[0].middle) }
+}
+/** From 242 real faces. Half a step for each spread, because a photo never shows skin exactly. */
+const evenness = ({ value, fine }: ReturnType<typeof unevenness>) => {
+  const odd = Math.max(0, Math.abs((fine - USUAL.fine) / USUAL.fineSpread) - 1)
+  return (-(value - USUAL.middle) / USUAL.spread) * 0.5 * Math.exp(-(odd ** 2) / 2)
 }
 
 /**
@@ -94,6 +141,7 @@ export function readSkin({ rgb, mask, width, height }: SkinPatch): SkinStats {
   const all = pixels[1] + pixels[2]
   return {
     marks: share(count.any[1] + count.any[2], all),
+    even: evenness(unevenness(dark, red, skin, width, height)),
     dark: share(count.dark, all),
     red: share(count.red, all),
     forehead: share(count.any[1], pixels[1]),
@@ -104,7 +152,7 @@ export function readSkin({ rgb, mask, width, height }: SkinPatch): SkinStats {
 
 /** The usual size of the ups and downs, which a few strong spots hardly change. */
 function spread(values: Float32Array, skin: Uint8Array) {
-  const sizes = [...values].filter((_, index) => skin[index]).map(Math.abs).sort((a, b) => a - b)
+  const sizes = values.filter((_, index) => skin[index]).map(Math.abs).sort()
   return sizes.length ? sizes[sizes.length >> 1] * 1.48 : 0
 }
 
@@ -145,6 +193,9 @@ function roundSpot(group: number[], skin: Uint8Array, width: number, height: num
   const long = Math.sqrt((middle + apart + group.length / 12) / (middle - apart + group.length / 12))
   return across > width * 0.085 || long > 2.6 ? 'other' : 'spot'
 }
+
+/** The share of spots that gives the same score as this evenness, so saved reports from before stay comparable. */
+export const spotsFor = (even: number) => (0.15 * (Math.exp(Math.max(0, 1.2 - even / 1.2) / 1.2) - 1)) / 100
 
 export const skinScore = (share: number) => Math.round(Math.max(0, Math.min(100, 100 - ((share - 0.01) / 0.14) * 100)))
 

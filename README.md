@@ -18,7 +18,7 @@ Measures a face from a front and a side photo, takes 98 measurements of the face
 | Profile | 7 | 6 | convexity, Z angle, face depth, midface height |
 | Head and skull | 12 | 9 | skull height to length, face compared with skull, ear length and tilt |
 
-Thirteen are shown but not scored, because they say the same as another one or are hard to read from a photo. It also reads spots on the skin (only small round ones, so hair, lines and glasses do not count), under-eye darkness, left-right difference, and an estimated Norwood hair stage from both photos.
+Thirteen are shown but not scored, because they say the same as another one or are hard to read from a photo. It also reads how even the skin is, spots, under-eye darkness, left-right difference, and an estimated Norwood hair stage from both photos.
 
 ## How it works
 
@@ -28,17 +28,17 @@ Thirteen are shown but not scored, because they say the same as another one or a
 4. **Check:** the page walks through all 80 points one by one, next to an example. Every point can be dragged, with a magnifier. Photos and points are kept in IndexedDB for the tab, so a refresh does not lose them. Points the models only guess, such as the ear and the skull under the hair, are scored only once the person has confirmed them.
 5. **Straighten:** `src/face/straight.ts` uses the depth of each point to level a leaning head and to undo the stretch of a close selfie. The camera distance comes from the focal length in the photo or from the person. On a 3D head seen from known positions, the average error fell from 0.55 to 0.35 standard deviations at a 15° tilt, and from 0.76 to 0.42 at 40 cm.
 6. **Compare:** each value is turned into standard deviations from the average for men or women. The averages in `src/face/averages.ts` were read by the app itself, with the same points and corrections as a new photo, so its habits cancel out. A background can be picked, and then 18 averages move halfway toward it. The skull is measured as if the head were level, even in a tilted photo.
-7. **Hair:** `src/face/hair.ts` compares the hairline at the temples and in the middle, and checks for hair along the top and back of the skull. The person can correct it.
+7. **Hair:** `src/face/hair.ts` compares the hairline at the temples and in the middle, checks for hair along the top and back of the skull, and notices bald heads, thin hair on top and corners that went back. The person can correct it.
 8. **Score:** `src/face/pillars.ts` builds four pillars from 0 to 10, where 5 is the average person:
 
 | Pillar | Men | Women | What it uses |
 | --- | --- | --- | --- |
-| Harmony | 40% | 35% | how close all 85 scored values are to the average, 60% front and 40% side |
-| Features | 25% | 25% | the condition of the face: spots on the skin, hair, left-right difference |
+| Harmony | 47% | 35% | how close all 85 scored values are to the average, 60% front and 40% side |
+| Features | 25% | 25% | the condition of the face: how even the skin is, hair, left-right difference |
 | Angularity | 20% | 10% | jaw line, chin and the line under the chin, each rated on its own |
-| Dimorphism | 15% | 30% | seven areas, each rated on its own: jaw and brow ridge first, then face shape, nose, lips, eyes and neck |
+| Dimorphism | 8% | 30% | eight areas, each rated on its own: jaw and brow ridge first, then face shape, nose, lips, eyes and neck. Jaw sharpness counts for men only |
 
-Every pillar is a distance from the average person on a scale that gets flatter past 1.5 and 8.5. Features and Angularity join their parts and are then compared with how far people usually differ in them, because being ahead in several parts at once is rarer. The overall score is the average of the four by weight, so it always lies between the lowest and the highest one. 95 of 100 people are between 3 and 7.5, and close to 9 is about 1 in 20,000. In dimorphism the average woman gets about 1.5 on the scale for men, and the other way round. On 100 rated faces it goes along with how masculine or feminine people found them at 0.67 for men and 0.56 for women. Harmony is the average of a front and a side score in the same way.
+Every pillar is a distance from the average person on a scale that gets flatter past 1.5 and 8.5. Features and Angularity join their parts and are then compared with how far people usually differ in them, because being ahead in several parts at once is rarer. The overall score is the average of the four by weight, so it always lies between the lowest and the highest one. 95 of 100 people are between 3 and 7.5, and close to 9 is about 1 in 20,000. In dimorphism the average woman gets about 2.4 on the scale for men, and the other way round. On 100 rated faces it goes along with how masculine or feminine people found them at 0.66 for men and 0.57 for women. Harmony is the average of a front and a side score in the same way.
 
 **One wrong point:** a point can be part of six measurements, so one mistake used to look like six flaws. Each photo is now also scored without each point, and one point can only cost a little. If it changes a lot, the page asks to check it. A nose that looks too short from the side means the head was turned, and then the side counts less. A single measurement is limited in the same way, and front and side use the same curve.
 

@@ -13,6 +13,7 @@ import { PointStep } from './components/PointStep'
 import { Result } from './components/Result'
 import { measure, type Point, type Points, type Reference, type View } from './face/measure'
 import { doubts, rate } from './face/pillars'
+import { spotsFor } from './face/skin'
 import type { Facing } from './face/profile'
 import { BACKGROUNDS, type Background } from './face/averages'
 import type { Body } from './face/body'
@@ -381,7 +382,7 @@ export default function App() {
     const measured = [...measure('front', level(front.points), reference, readings.map(level), unsure('front', front), background), ...measure('side', side.points, reference, [], unsure('side', side), background)]
     const seen = hairStage(result.hair, side.hair)
     const stage = hair === undefined ? seen.stage : hair
-    const extras = { marks: result.skin?.marks, hair: reference === 'male' && stage !== null ? stage : undefined, asymmetry: result.asymmetry }
+    const extras = { marks: result.skin && spotsFor(result.skin.even), hair: reference === 'male' && stage !== null ? stage : undefined, asymmetry: result.asymmetry }
     return { measured, seen, stage, extras, rating: rate(measured, reference, extras), doubts: doubts(measured, reference) }
   }, [front, side, complete, reference, hair, background])
   // Every change makes a new outcome, so an older save never marks a newer report as saved.

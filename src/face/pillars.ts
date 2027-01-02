@@ -8,22 +8,22 @@ export const PILLARS: { id: Pillar; label: string; short: string; explain: strin
   { id: 'harmony', label: 'Harmony', short: 'How well the parts fit together', explain: 'Compares the proportions and angles of the face and skull with the averages of real people. The closer they are together, the higher the score.' },
   { id: 'features', label: 'Features', short: 'Skin, hair and symmetry', explain: 'The condition of the face, not its shape: clear skin, full hair, and how alike the two halves are.' },
   { id: 'angularity', label: 'Angularity', short: 'How sharp the bones look', explain: 'How clearly the bones show: jaw line, chin and the line under the chin. Sharper than average scores higher.' },
-  { id: 'dimorphism', label: 'Dimorphism', short: 'How masculine or feminine it reads', explain: 'Rates seven areas, from the jaw and the brow ridge to the neck, by what differs between men and women. It shows how typical a face is for men or for women. It says nothing about who someone is.' },
+  { id: 'dimorphism', label: 'Dimorphism', short: 'How masculine or feminine it reads', explain: 'Rates up to eight areas, from the jaw and the brow ridge to the neck, by what differs between men and women. It shows how typical a face is for men or for women. It says nothing about who someone is.' },
 ]
 /**
  * How much each pillar counts. In studies, and in the 100 rated faces this was checked with, typically feminine
  * features go together with higher ratings for women, while the same link is weak for men.
  */
 export const SHARES: Record<Reference, Record<Pillar, number>> = {
-  male: { harmony: 40, features: 25, angularity: 20, dimorphism: 15 },
+  male: { harmony: 47, features: 25, angularity: 20, dimorphism: 8 },
   female: { harmony: 35, features: 25, angularity: 10, dimorphism: 30 },
 }
 /** People mostly see a face from the front, and the side is harder to read from a photo. */
 export const VIEW_SHARE: Record<View, number> = { front: 60, side: 40 }
 /** What is left of the side when the head was turned. */
 const TURNED_SHARE = 16
-/** How much each part counts next to the others. Skin and hair are seen at once. Symmetry changes with every small turn of the head, so it counts least. */
-export const FEATURE_SHARE = { skin: 70, hair: 60, symmetry: 15 }
+/** How much each part counts next to the others. Hair is seen at once. Skin depends on the photo, so it counts less. Symmetry changes with every small turn of the head, so it counts least. */
+export const FEATURE_SHARE = { skin: 45, hair: 60, symmetry: 15 }
 
 export const FEATURES = ['skin', 'hair', 'symmetry'] as const
 
@@ -109,13 +109,17 @@ export const APART: Record<string, number> = Object.fromEntries(DEFINITIONS.flat
  * go along with those ratings at 0.67 for men and 0.56 for women. `spread` is how far people differ in an area.
  * Brow thickness and hair would belong here too, but the points can't show them.
  */
-export type Area = 'jaw' | 'ridge' | 'shape' | 'nose' | 'lips' | 'eyes' | 'neck'
-export const AREAS: { id: Area; label: string; share: number; spread: number; from: string[] }[] = [
-  { id: 'jaw', label: 'Jaw', share: 20, spread: 0.46, from: ['jawWidth', 'jawToEyes', 'jawAngle', 'lowerThird', 'lowerAngle', 'chinWidth'] },
+export type Area = 'jaw' | 'jawline' | 'ridge' | 'shape' | 'nose' | 'lips' | 'eyes' | 'neck'
+export const AREAS: { id: Area; label: string; share: number; spread: number; /** Less than 1 makes the steps smaller. */ steps?: number; only?: Reference; from: string[] }[] = [
+  { id: 'jaw', label: 'Jaw width', share: 20, spread: 0.46, from: ['jawWidth', 'jawToEyes', 'lowerThird', 'lowerAngle', 'chinWidth'] },
+  // In studies men have a sharper jaw corner and a flatter jaw line. The difference is not large, so it counts less than the width.
+  // For women a sharp jaw already counts in angularity, and it can't be good there and bad here.
+  { id: 'jawline', label: 'Jaw sharpness', share: 8, spread: 0.72, only: 'male', from: ['jawAngle', 'jawPlane'] },
   { id: 'ridge', label: 'Brow ridge', share: 20, spread: 0.45, from: ['nasofrontal', 'browOverEye', 'foreheadSlope'] },
   { id: 'shape', label: 'Face shape', share: 15, spread: 0.7, from: ['jawToTemples', 'templeWidth', 'cheekWidth', 'faceRatio'] },
   { id: 'nose', label: 'Nose', share: 10, spread: 0.61, from: ['bridgeWidth', 'eyesToNose', 'noseShape', 'dorsum'] },
-  { id: 'lips', label: 'Lips', share: 10, spread: 0.8, from: ['lips'] },
+  // Men and women hardly differ here, and backgrounds do, so full lips say little.
+  { id: 'lips', label: 'Lips', share: 5, spread: 0.8, steps: 0.4, from: ['lips'] },
   { id: 'eyes', label: 'Eyes and brow height', share: 8, spread: 0.62, from: ['browHeight', 'browEnd', 'eyeOpening', 'eyeTilt'] },
   { id: 'neck', label: 'Neck', share: 8, spread: 0.91, from: ['neckWidth'] },
 ]
@@ -132,7 +136,7 @@ export function pull(pillar: 'angularity' | 'dimorphism', id: string, z: number,
   // One misplaced point should not decide a whole pillar.
   const safe = clamp(z, -MOST_PULL, MOST_PULL)
   if (pillar === 'angularity') return EDGE_SIGN[id] ? safe * EDGE_SIGN[id] : undefined
-  return DIFFER[id] === undefined ? undefined : safe * Math.sign(DIFFER[id]) * (reference === 'male' ? 1 : -1)
+  return DIFFER[id] === undefined || AREAS.some(({ only, from }) => only && only !== reference && from.includes(id)) ? undefined : safe * Math.sign(DIFFER[id]) * (reference === 'male' ? 1 : -1)
 }
 
 /**
@@ -141,26 +145,32 @@ export function pull(pillar: 'angularity' | 'dimorphism', id: string, z: number,
  */
 const CENTER = { male: -0.05, female: 0.17 }
 /** An average of several parts moves less than one value would, so each part gets wider steps to use the whole scale. */
-const WIDE = { features: 1.2, angularity: 0.85, dimorphism: 1.3 }
+const WIDE = { features: 1.2, angularity: 0.85, dimorphism: 0.8 }
+/**
+ * The 242 real faces this was checked with read a little more masculine than the averages, which helped men and held
+ * women back by the same amount. Taken off for both, so the average man and the average woman get the same.
+ */
+const LEAN = 0.02
 /** One part from its measurements, 0 to 10. For dimorphism, what differs more between men and women counts more. */
-function partOf(pillar: 'angularity' | 'dimorphism', ids: string[], spread: number, items: Scored[], reference: Reference) {
+function partOf(pillar: 'angularity' | 'dimorphism', ids: string[], spread: number, items: Scored[], reference: Reference, steps = 1) {
   const value = weighted(items.flatMap((item): Part[] => (item.z === undefined || !ids.includes(item.id) ? [] : [[pull(pillar, item.id, item.z, reference), pillar === 'dimorphism' ? Math.abs(DIFFER[item.id]) : 1]])))
-  return value === undefined ? undefined : scale((value / spread) * WIDE[pillar])
+  const lean = pillar === 'dimorphism' ? LEAN * (reference === 'male' ? 1 : -1) : 0
+  return value === undefined ? undefined : scale((value / spread - lean) * WIDE[pillar] * steps)
 }
 const without = <K extends string>(values: [K, number | undefined][]) => Object.fromEntries(values.filter(([, value]) => value !== undefined)) as Partial<Record<K, number>>
-const areasOf = (items: Scored[], reference: Reference) => without(AREAS.map(({ id, from, spread }) => [id, partOf('dimorphism', from, spread, items, reference)]))
+const areasOf = (items: Scored[], reference: Reference) => without(AREAS.filter(({ only }) => !only || only === reference).map(({ id, from, spread, steps }) => [id, partOf('dimorphism', from, spread, items, reference, steps)]))
 const edgesOf = (items: Scored[], reference: Reference) => without(EDGES.map(({ id, from, spread }) => [id, partOf('angularity', Object.keys(from), spread, items, reference)]))
 /**
  * Average and spread of the joined parts. Being ahead in several parts at once is rarer than in one, so the pillar is
  * measured against its own spread and can lie a little outside its parts' average. Ordinary photos show skin less well
  * than the studio ones behind the averages, so Features starts a bit higher.
  */
-const JOINED: Record<'features' | 'angularity', readonly [number, number]> = { features: [5.7, 1.8], angularity: [4.9, 1.6] }
+const JOINED: Record<'features' | 'angularity', readonly [number, number]> = { features: [5.35, 1.3], angularity: [4.9, 1.6] }
 /**
  * How much of that distance counts. Less for angularity: it rests on a few points under the chin and
  * at the jaw corner, and one of them a little off moves every part the same way.
  */
-const KEEP = { features: 0.85, angularity: 0.6 }
+const KEEP = { features: 0.7, angularity: 0.6 }
 const against = (pillar: keyof typeof JOINED, value: number | undefined) => (value === undefined ? undefined : scale(((value - JOINED[pillar][0]) / JOINED[pillar][1]) * KEEP[pillar]))
 /** The average of the parts by their share, once enough of them could be measured. */
 function joined<K extends string>(list: { id: K; share: number }[], parts: Partial<Record<K, number>>, enough: number) {
@@ -168,11 +178,11 @@ function joined<K extends string>(list: { id: K; share: number }[], parts: Parti
 }
 
 /** Set by looking at test photos. A full hairline is common, so it adds little, and clear loss takes more away. */
-const HAIR = [0.8, 0.5, -0.5, -1.1, -1.7, -2.1, -2.2]
+const HAIR = [0.5, 0.1, -0.35, -0.7, -1.1, -1.6, -2.1]
 /**
+ * For a share of spots, as reports were saved before. Now it comes from how even the skin is (spotsFor in skin.ts).
  * 0% is clear skin, 0.3% a few spots, 4% clear acne. A photo can't show more than clear. Set on the skin of the faces
- * behind the averages. The skin of the women behind the averages has fewer spots than that of the men, so each is
- * compared with their own.
+ * behind the averages.
  */
 export const skinAt = (marks: number) => Math.max(-2.8, 1.2 - 1.2 * Math.log(1 + (marks * 100) / 0.15))
 /** The faces behind the averages differ by 0.35% between left and right, and ordinary photos a little more. */
@@ -260,7 +270,7 @@ function exact(items: Scored[], reference: Reference, { marks, hair, asymmetry }
   for (const view of ['front', 'side'] as const) if (views[view] !== undefined) views[view] -= CENTER[reference]
   const part = (z: number | undefined) => (z === undefined ? undefined : scale(z * WIDE.features))
   const features = without<keyof typeof FEATURE_SHARE>([
-    ['skin', part(marks === undefined ? undefined : skinAt(marks) - (reference === 'female' ? 0.25 : 0))],
+    ['skin', part(marks === undefined ? undefined : skinAt(marks))],
     ['hair', part(hair === undefined || reference === 'female' ? undefined : HAIR[Math.min(hair, NORWOOD.length - 1)])],
     ['symmetry', part(asymmetry === undefined ? undefined : symmetryAt(asymmetry))],
   ])

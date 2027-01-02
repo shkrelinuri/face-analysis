@@ -180,6 +180,16 @@ test('dimorphism is the average of its areas, and width is not sharpness', () =>
   assert.ok(rate(wide, 'male').areas.jaw! > 5)
 })
 
+test('a sharp jaw counts for men, and full lips cost little', () => {
+  const only = (changes: Record<string, number>, reference: 'male' | 'female') => rate(person(0, reference).map((item) => (changes[item.id] === undefined ? item : { ...item, z: changes[item.id], score: matchFor(changes[item.id]) })), reference)
+  const sharp = { jawAngle: -1, jawPlane: -1 }
+  assert.ok(only(sharp, 'male').pillars.dimorphism! > only({}, 'male').pillars.dimorphism! + 0.1)
+  assert.equal(only(sharp, 'female').pillars.dimorphism, only({}, 'female').pillars.dimorphism)
+  const full = only({ lips: 1 }, 'male')
+  assert.ok(full.areas.lips! > 2.5 && full.areas.lips! < 5)
+  assert.ok(only({}, 'male').pillars.dimorphism! - full.pillars.dimorphism! < 0.3)
+})
+
 test('one wrong point costs little, is named, and counts once', () => {
   const ordinary = person(0).map((item, index) => { const z = (index % 2 ? 1 : -1) * 0.7; return { ...item, z, score: matchFor(z) } })
   const fold = ['mentolabial', 'chinAhead', 'upperLipAhead', 'lowerLipAhead', 'chinHeight']
@@ -350,13 +360,39 @@ test('the hairline is read from the front, with and without receding temples', (
   const head = (middle: number, temple: number) => (x: number, y: number) => (500 - y > 400 * (Math.abs(x - 500) > 70 ? temple : middle) && y > 100 ? 1 : 0)
   const stage = (middle: number, temple: number, sideHair = { top: 1, back: 1 }) => hairStage(readFrontHair(head(middle, temple), brow, chin, 400), sideHair).stage
   assert.equal(stage(0.4, 0.4), 0)
-  assert.equal(stage(0.4, 0.49), 1)
+  assert.equal(stage(0.4, 0.45), 1)
   assert.equal(stage(0.4, 0.58), 2)
   assert.equal(stage(0.05, 0.05), null, 'a fringe hides the hairline')
   assert.equal(stage(0.4, 0.4, { top: 0.4, back: 0.9 }), 4)
   assert.equal(stage(0.4, 0.4, { top: 0, back: 0 }), 0, 'a clear hairline wins over a misread side photo')
   assert.equal(hairStage({ center: null, temples: null }, { top: 0, back: 0 }).stage, 6)
   assert.equal(hairStage(undefined, undefined).stage, null)
+  const sideHair = { top: 1, back: 1 }
+  assert.equal(hairStage({ center: null, temples: null, bare: true }, sideHair).stage, 6, 'a bald head counts, whatever the side photo says')
+  assert.equal(hairStage({ center: 0.43, temples: 0.43, cover: 0 }, sideHair).stage, 4, 'skin shows through thin hair')
+  assert.equal(hairStage({ center: 0.43, temples: null }, sideHair).stage, 3, 'no hair above the temples')
+  const bald = (hair: number) => rate(person(0.5), 'male', { marks: 0.0025, asymmetry: 0.42, hair }).pillars.features!
+  assert.ok(bald(0) - bald(6) > 2.5)
+})
+
+test('light and contrast hardly change the skin score', () => {
+  const [width, height] = [420, 300]
+  let seed = 3
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5 }
+  const dots = Array.from({ length: 60 }, () => [random() * 380 + 210, random() * 260 + 150])
+  const look = (light: (value: number) => number, depth: number) => {
+    const rgb = new Uint8ClampedArray(width * height * 4)
+    for (let index = 0; index < width * height; index += 1) {
+      const [x, y] = [index % width, Math.floor(index / width)]
+      const shade = 1 + 0.12 * Math.sin(x / 60) + 0.1 * Math.cos(y / 50) + 0.03 * Math.sin(x / 2.1) * Math.sin(y / 2.3)
+      const spot = dots.some(([dx, dy]) => Math.hypot(x - dx, y - dy) < 5) ? 1 - depth : 1
+      ;[190, 140, 115].forEach((tone, channel) => { rgb[index * 4 + channel] = light(tone * shade * (channel ? spot : 1)) })
+    }
+    return readSkin({ rgb, mask: new Uint8Array(width * height).fill(1), width, height }).even
+  }
+  const plain = look((value) => value, 0.1)
+  assert.ok(Math.abs(look((value) => value * 0.6, 0.1) - plain) < 0.2)
+  assert.ok(look((value) => value, 0.3) < plain)
 })
 
 test('hair on top and back is read along the skull', () => {
